@@ -96,6 +96,7 @@ export default {
   timeline: {
     scales: { '5m': '5 мин', '30m': '30 мин', '2h': '2 ч', all: 'всё' },
     now: 'сейчас ▸',
+    keysHint: 'Стрелки — сдвиг, + и − — масштаб, Home — всё, End — сейчас',
     turn: 'ход',
     running: 'идёт',
     waiting: 'ждёт ответа',

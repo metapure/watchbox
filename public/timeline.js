@@ -239,11 +239,14 @@ export function initTimeline(deps) {
   const onEscape = (/** @type {KeyboardEvent} */ e) => { if (e.key === 'Escape') cancelSelect(); };
   // Both share one time axis: a gesture on either moves both.
   for (const s of [svg, chart]) {
+    s.setAttribute('aria-label', S.timeline.keysHint);
     s.addEventListener('wheel', (e) => {
       const f = plotAt(s, e.clientX);
       // Over the labels the page scrolls.
       if (f === null || (!e.deltaX && !e.deltaY)) return;
       e.preventDefault();
+      // The window must not change under a held selection.
+      if (tl.sel) return;
       // Firefox reports a mouse wheel in lines, not pixels.
       const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
       const [dx, dy] = [e.deltaX * unit, e.deltaY * unit];
@@ -290,6 +293,26 @@ export function initTimeline(deps) {
       deps.rerender();
     });
     s.addEventListener('pointercancel', cancelSelect);
+    s.addEventListener('keydown', (e) => {
+      // Browser shortcuts (Cmd + minus, Alt + arrow) keep working; a held selection keeps its window.
+      if (e.ctrlKey || e.metaKey || e.altKey || tl.sel) return;
+      const clock = clockNow();
+      const { from, to } = resolve(tl.win, clock);
+      const step = (to - from) * (e.shiftKey ? 0.5 : 0.1);
+      switch (e.key) {
+        case 'ArrowLeft': tl.win = panBy(tl.win, clock, -step); break;
+        case 'ArrowRight': tl.win = panBy(tl.win, clock, step); break;
+        case '+': case '=': zoom(0.5, 0.5); break;
+        case '-': case '_': zoom(0.5, 2); break;
+        case 'Home': tl.win = { live: true, span: 'all' }; break;
+        case 'End': tl.win = goLive(tl.win, clock); break;
+        default: return;
+      }
+      e.preventDefault();
+      // As after a selection: the moment under the still pointer is another one now.
+      tl.hover = null;
+      deps.rerender();
+    });
   }
   return deps;
 }

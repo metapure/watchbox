@@ -185,6 +185,8 @@ td.snip .f { color: var(--muted); white-space: pre-line; display: -webkit-box; -
 .tl-bar button.on { background: var(--ink); color: #fff; }
 .tl-bar .tl-now { margin-left: 12px; }
 .timeline { display: block; width: 100%; background: var(--card); border: 2.5px solid var(--ink); border-radius: var(--radius); box-shadow: var(--shadow); cursor: crosshair; touch-action: none; user-select: none; }
+.timeline:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+.timeline:focus:not(:focus-visible) { outline: none; }
 .tl-lane { fill: transparent; }
 .tl-lane:nth-of-type(odd) { fill: #faf8f3; }
 .tl-grid { stroke: #b7b0a2; stroke-width: 1; opacity: .35; }
