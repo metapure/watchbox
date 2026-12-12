@@ -2,13 +2,16 @@
 // Timeline (SPEC 6.3) and ticket view (SPEC 6.5). The timeline keeps its own event history (from /api/events, then
 // SSE): turns and tool marks are not part of the shared state, so the snapshot does not grow with them.
 import S from './strings.js';
-import { bucketOf, DEFAULT_VIEW, goLive, niceStep, panBy, resolve, select, wheelFactor, zoomAt } from './tlview.js';
+import { bucketOf, DEFAULT_VIEW, fit, goLive, MAX_SPAN, niceStep, panBy, pickRange, resolve, select, wheelFactor, zoomAt } from './tlview.js';
 import { agentKey, shownOthers, shownRoles } from '/src/state.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const LANE_H = 44;
 const LABEL_W = 160;
 const SCALES = /** @type {const} */ ([['5m', 5 * 60_000], ['30m', 30 * 60_000], ['2h', 2 * 3600_000], ['all', 'all']]);
+/** Quick windows of the range picker. */
+const QUICK = /** @type {const} */ ([['1m', 60_000], ['5m', 5 * 60_000], ['15m', 15 * 60_000], ['30m', 30 * 60_000],
+  ['1h', 3600_000], ['2h', 2 * 3600_000], ['6h', 6 * 3600_000], ['all', 'all']]);
 
 /** Tool category by name; colors in style.css (`.tk-<cat>`). @param {string} tool */
 export function toolCategory(tool) {
@@ -162,14 +165,92 @@ function el(tag, attrs, title) {
  */
 export function initTimeline(deps) {
   const bar = /** @type {HTMLElement} */ (deps.root.querySelector('.tl-bar'));
-  bar.innerHTML = SCALES.map(([k]) => `<button data-scale="${k}">${S.timeline.scales[k]}</button>`).join('')
+  bar.innerHTML = `<span class="tl-range-wrap">
+      <button type="button" class="tl-range" data-range="1" aria-expanded="false"></button>
+      <div class="tl-pop" hidden>
+        <div class="tl-quick">${QUICK.map(([k]) => `<button type="button" data-quick="${k}">${S.timeline.quick[k]}</button>`).join('')}</div>
+        <label><span>${S.timeline.rangeFrom}</span><input type="datetime-local" step="1" class="tl-from"></label>
+        <label><span>${S.timeline.rangeTo}</span><input type="datetime-local" step="1" class="tl-to"></label>
+        <div class="tl-pop-foot"><span class="tl-err" role="alert"></span><button type="button" data-apply="1">${S.timeline.rangeApply}</button></div>
+      </div>
+    </span>`
+    + SCALES.map(([k]) => `<button data-scale="${k}">${S.timeline.scales[k]}</button>`).join('')
     + `<button class="tl-now" data-now="1">${S.timeline.now}</button>`;
+  const wrap = /** @type {HTMLElement} */ (bar.querySelector('.tl-range-wrap'));
+  const rangeBtn = /** @type {HTMLElement} */ (wrap.querySelector('.tl-range'));
+  const pop = /** @type {HTMLElement} */ (wrap.querySelector('.tl-pop'));
+  const inFrom = /** @type {HTMLInputElement} */ (pop.querySelector('.tl-from'));
+  const inTo = /** @type {HTMLInputElement} */ (pop.querySelector('.tl-to'));
+  const err = /** @type {HTMLElement} */ (pop.querySelector('.tl-err'));
+  const onOutside = (/** @type {PointerEvent} */ e) => { if (!wrap.contains(/** @type {Node} */ (e.target))) closePop(); };
+  const onPopEscape = (/** @type {KeyboardEvent} */ e) => {
+    if (e.key !== 'Escape') return;
+    closePop();
+    rangeBtn.focus();
+  };
+  /** The moment of opening: the window, its edges in ms and as field texts, which lose the fraction of a second. */
+  let opened = { win: tl.win, from: 0, to: 0, fromText: '', toText: '' };
+  const openPop = () => {
+    const { from, to } = resolve(tl.win, { now: deps.getNow(), first: tl.first });
+    inFrom.value = localInput(from);
+    inTo.value = localInput(to);
+    opened = { win: tl.win, from, to, fromText: inFrom.value, toText: inTo.value };
+    err.textContent = '';
+    pop.hidden = false;
+    rangeBtn.setAttribute('aria-expanded', 'true');
+    document.addEventListener('pointerdown', onOutside);
+    document.addEventListener('keydown', onPopEscape);
+    inFrom.focus();
+  };
+  const closePop = () => {
+    pop.hidden = true;
+    rangeBtn.setAttribute('aria-expanded', 'false');
+    document.removeEventListener('pointerdown', onOutside);
+    document.removeEventListener('keydown', onPopEscape);
+  };
+  const applyRange = () => {
+    const clock = { now: deps.getNow(), first: tl.first };
+    const sameFrom = inFrom.value === opened.fromText;
+    const sameTo = inTo.value === opened.toText;
+    if (sameFrom && sameTo) tl.win = opened.win;
+    else {
+      // An untouched "to" of a live window means "now", but the limits are checked on the range the fields show:
+      // the clock has run on since the opening.
+      const toNow = opened.win.live && sameTo;
+      const from = sameFrom ? opened.from : new Date(inFrom.value).getTime();
+      const to = sameTo && !toNow ? opened.to : new Date(inTo.value).getTime();
+      const r = pickRange(from, to, clock);
+      if (r.error) {
+        err.textContent = S.timeline.rangeErrors[r.error];
+        return;
+      }
+      tl.win = toNow ? fit(Math.max(from, clock.now - MAX_SPAN), clock.now, clock) : r.view;
+    }
+    closePop();
+    rangeBtn.focus();
+    deps.rerender();
+  };
+  for (const i of [inFrom, inTo]) {
+    i.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      applyRange();
+    });
+  }
   bar.addEventListener('click', (e) => {
     const b = /** @type {HTMLElement} */ (e.target).closest('button');
     if (!b) return;
+    if (b.dataset.range) return pop.hidden ? openPop() : closePop();
+    if (b.dataset.apply) return applyRange();
+    const quick = QUICK.find(([k]) => k === b.dataset.quick);
+    if (quick) {
+      tl.win = { live: true, span: quick[1] };
+      rangeBtn.focus();
+    }
     const scale = SCALES.find(([k]) => k === b.dataset.scale);
     if (scale) tl.win = { live: true, span: scale[1] };
     if (b.dataset.now) tl.win = goLive(tl.win, { now: deps.getNow(), first: tl.first });
+    closePop();
     deps.rerender();
   });
   const svg = /** @type {SVGSVGElement} */ (deps.root.querySelector('svg.timeline'));
@@ -320,13 +401,33 @@ export function initTimeline(deps) {
 /** @type {any} the state of the last render, for hover redraws */
 let lastState = null;
 
+/** `DD.MM`, local. @param {number} t */
+const dayMonth = (t) => new Date(t).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' });
+
+/** Value of a `datetime-local` input, which has no time zone. @param {number} t */
+const localInput = (t) => new Date(t - new Date(t).getTimezoneOffset() * 60_000).toISOString().slice(0, 19);
+
+/** The current window in words, for the range button. @param {any} deps @param {{ from: number, to: number }} w @param {number} now */
+function rangeLabel(deps, w, now) {
+  if (tl.win.live) {
+    const { span } = tl.win;
+    if (span === 'all') return S.timeline.quick.all;
+    // A typed start is in whole seconds, "now" is not: an hour comes out as an hour and a bit.
+    const sec = Math.round(span / 1000) * 1000;
+    const quick = QUICK.find(([, ms]) => ms === sec);
+    return S.timeline.rangeLast(quick ? S.timeline.quick[quick[0]] : deps.fmtDur(sec));
+  }
+  const today = new Date(now).toDateString();
+  const side = (/** @type {number} */ t) => `${new Date(t).toDateString() === today ? '' : `${dayMonth(t)} `}${deps.fmtTime(t)}`;
+  return `${side(w.from)} – ${side(w.to)}`;
+}
+
 /** Dates show only when the window is longer than a day. @param {any} deps @param {number} t @param {number} step @param {number} span */
 function tickLabel(deps, t, step, span) {
   if (step < 60_000) return deps.fmtTime(t).slice(0, 8);
   const time = deps.fmtTime(t).slice(0, 5);
   if (span <= 86_400_000) return time;
-  const date = new Date(t).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' });
-  return step < 86_400_000 ? `${date} ${time}` : date;
+  return step < 86_400_000 ? `${dayMonth(t)} ${time}` : dayMonth(t);
 }
 
 /** Says which tick labels to draw, left to right, so that they do not overlap. @param {number} step @param {number} span */
@@ -350,12 +451,15 @@ export function renderTimeline(deps, state) {
   const svg = /** @type {SVGSVGElement} */ (deps.root.querySelector('svg.timeline'));
   for (const b of Array.from(deps.root.querySelectorAll('.tl-bar button'))) {
     const btn = /** @type {HTMLElement} */ (b);
-    const scale = SCALES.find(([k]) => k === btn.dataset.scale);
+    const scale = SCALES.find(([k]) => k === btn.dataset.scale) ?? QUICK.find(([k]) => k === btn.dataset.quick);
     btn.classList.toggle('on', tl.win.live && (btn.dataset.now === '1' || tl.win.span === scale?.[1]));
   }
   const lanes = [...shownRoles(state), ...shownOthers(state), 'me'];
   const W = Math.max(svg.clientWidth, 600);
   const { from, to } = resolve(tl.win, { now, first: tl.first });
+  const rangeBtn = /** @type {HTMLElement} */ (deps.root.querySelector('.tl-range'));
+  const label = rangeLabel(deps, { from, to }, now);
+  if (rangeBtn.textContent !== label) rangeBtn.textContent = label;
   const inView = (/** @type {{ start: number, end: number | null }} */ s) => (s.end ?? now) >= from && s.start <= to;
   // Lines only for runs in view, packed: one run in view is a plain bar, lines used long ago leave no gap.
   /** @type {Record<string, Map<number, number>>} role -> run line -> drawn line */

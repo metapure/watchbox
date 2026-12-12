@@ -70,6 +70,19 @@ export function select(clock, a, b) {
   return fit(Math.max(Math.min(a, b), hi - MAX_SPAN), hi, clock);
 }
 
+/** A typed range (SPEC 6.3.1): unlike a gesture, one past the limits is an error, not adjusted. Only a right edge in the
+ * future is cut to now.
+ * @param {number} from @param {number} to ms, NaN when not typed @param {Clock} clock
+ * @returns {{ view: View, error?: undefined } | { view?: undefined, error: 'empty' | 'order' | 'span' | 'before' }} */
+export function pickRange(from, to, clock) {
+  if (!Number.isFinite(from) || !Number.isFinite(to)) return { error: 'empty' };
+  to = Math.min(to, clock.now);
+  if (from >= to) return { error: 'order' };
+  if (to - from < MIN_SPAN || to - from > MAX_SPAN) return { error: 'span' };
+  if (clock.first && to < clock.first + 1000) return { error: 'before' };
+  return { view: fit(from, to, clock) };
+}
+
 /** @param {View} view @param {Clock} clock @returns {View} */
 export function goLive(view, clock) {
   if (view.live) return view;

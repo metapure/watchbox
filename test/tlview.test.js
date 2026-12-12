@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  bucketOf, DEFAULT_VIEW, fit, goLive, MAX_SPAN, MIN_SPAN, niceStep, panBy, resolve, select, wheelFactor, zoomAt,
+  bucketOf, DEFAULT_VIEW, fit, goLive, MAX_SPAN, MIN_SPAN, niceStep, panBy, pickRange, resolve, select, wheelFactor, zoomAt,
 } from '../public/tlview.js';
 
 /** @typedef {import('../public/tlview.js').View} View */
@@ -72,6 +72,22 @@ test('select: any direction, short ranges widen, the right edge is capped by now
 
 test('select wider than 7 days keeps the right edge', () => {
   assert.deepEqual(select({ now, first: now - 30 * DAY }, now - 14 * DAY, now), live(MAX_SPAN));
+});
+
+test('pickRange: a typed range is checked, not adjusted', () => {
+  assert.deepEqual(pickRange(NaN, now, clock), { error: 'empty' });
+  assert.deepEqual(pickRange(now - HOUR, NaN, clock), { error: 'empty' });
+  assert.deepEqual(pickRange(now - 30 * MIN, now - 30 * MIN, clock), { error: 'order' });
+  assert.deepEqual(pickRange(now - 30 * MIN, now - HOUR, clock), { error: 'order' });
+  assert.deepEqual(pickRange(now - HOUR, now - HOUR + 5 * SEC, clock), { error: 'span' });
+  assert.deepEqual(pickRange(now - 9 * DAY, now - DAY, { now, first: now - 20 * DAY }), { error: 'span' });
+  assert.deepEqual(pickRange(first - 2 * HOUR, first - HOUR, clock), { error: 'before' });
+  assert.deepEqual(pickRange(now - HOUR, now - 30 * MIN, clock), { view: fixed(now - HOUR, now - 30 * MIN) });
+});
+
+test('pickRange: an end in the future is cut to now', () => {
+  assert.deepEqual(pickRange(now - HOUR, now + HOUR, clock), { view: live(HOUR) });
+  assert.deepEqual(pickRange(now + HOUR, now + 2 * HOUR, clock), { error: 'order' });
 });
 
 test('goLive keeps the width', () => {

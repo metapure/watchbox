@@ -184,6 +184,15 @@ td.snip .f { color: var(--muted); white-space: pre-line; display: -webkit-box; -
 .tl-bar button { font: inherit; font-size: 13px; font-weight: 700; padding: 5px 12px; border: 2px solid var(--ink); border-radius: 999px; background: var(--card); cursor: pointer; }
 .tl-bar button.on { background: var(--ink); color: #fff; }
 .tl-bar .tl-now { margin-left: 12px; }
+.tl-range-wrap { position: relative; margin-right: auto; }
+.tl-pop { position: absolute; top: calc(100% + 8px); left: 0; z-index: 3; display: flex; flex-direction: column; gap: 8px; min-width: 280px; padding: 12px; background: var(--card); border: 2px solid var(--ink); border-radius: 10px; box-shadow: 3px 3px 0 var(--ink); }
+.tl-pop[hidden] { display: none; }
+.tl-quick { display: flex; flex-wrap: wrap; gap: 6px; }
+.tl-pop label { display: flex; align-items: center; }
+.tl-pop label span { width: 24px; }
+.tl-pop input { flex: 1; font: inherit; border: 2px solid var(--ink); border-radius: 8px; padding: 4px 8px; }
+.tl-pop-foot { display: flex; align-items: center; gap: 8px; }
+.tl-err { flex: 1; font-size: 12px; color: #b91c1c; }
 .timeline { display: block; width: 100%; background: var(--card); border: 2.5px solid var(--ink); border-radius: var(--radius); box-shadow: var(--shadow); cursor: crosshair; touch-action: none; user-select: none; }
 .timeline:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
 .timeline:focus:not(:focus-visible) { outline: none; }
