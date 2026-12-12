@@ -1,7 +1,7 @@
 // @ts-check
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createState, reduce } from '../src/state.js';
+import { agentStatus, aliveSubs, createState, reduce, subWaitStart, SUB_SILENCE_MS } from '../src/state.js';
 
 const roles = [{ id: 'orchestrator' }, { id: 'implementer' }, { id: 'reviewer' }];
 let n = 0;
@@ -71,4 +71,182 @@ test('note markers land on the ticket step', () => {
   assert.equal(s.tickets['T-1'].steps['01-a'].status, 'принят');
   assert.equal(s.tickets['T-1'].steps['01-a'].verdict, 'можно коммитить');
   assert.deepEqual(s.current, { ticket: 'T-1', step: '01-a' });
+});
+
+/** State after the events, all of them of one role. @param {any[]} events */
+const run = (events) => events.reduce((s, e) => reduce(s, ev(e)), createState({ roles }));
+const subStart = (/** @type {number} */ ts, agentId = 'a') => ({ type: 'subagent_start', ts, agentId, agentType: 'general-purpose' });
+const subStop = (/** @type {number} */ ts, agentId = 'a') => ({ type: 'subagent_stop', ts, agentId, agentType: 'general-purpose' });
+const sub = { id: 'a', type: 'general-purpose' };
+/** A turn that ends at 3000 while subagent `a` runs. */
+const waiting = [
+  { type: 'turn_start', ts: 1000, origin: 'message' }, subStart(2000), { type: 'turn_end', ts: 3000, durationMs: 2000 },
+];
+/** Two background subagents: the report of the first starts a turn while the second still runs. */
+const overlap = [
+  { type: 'turn_start', ts: 1000, origin: 'message' }, subStart(1500, 'a'), subStart(2000, 'b'),
+  { type: 'turn_end', ts: 3000, durationMs: 2000 }, subStop(5000, 'a'), { type: 'turn_start', ts: 5100, origin: 'task' },
+  { type: 'turn_end', ts: 7000, durationMs: 1900 },
+];
+
+test('subwait: a background subagent outlives the turn, the wait is not a turn', () => {
+  const s = run(waiting);
+  const a = s.agents.implementer;
+  const turns = { count: 1, totalMs: 2000, lastMs: 2000 };
+  assert.equal(a.status, 'idle');
+  assert.equal(a.turnEndTs, 3000);
+  assert.equal(agentStatus(a, 3000), 'subwait');
+  assert.equal(subWaitStart(a, 3000), 3000);
+  assert.deepEqual(a.turns, turns);
+  reduce(s, ev({ type: 'tool_start', ts: 5000, toolUseId: 'g', tool: 'Grep', sub }));
+  assert.equal(a.subs[0].lastTs, 5000);
+  assert.equal(a.tool, null);
+  assert.equal(a.toolCount, 0);
+  reduce(s, ev(subStop(6000)));
+  assert.deepEqual(a.subs, []);
+  assert.equal(agentStatus(a, 6000), 'idle');
+  assert.equal(subWaitStart(a, 6000), null);
+  assert.deepEqual(a.turns, turns);
+});
+
+test('subwait: a subagent that stops before the turn ends changes nothing', () => {
+  const start = { type: 'turn_start', ts: 1000, origin: 'message' };
+  const end = { type: 'turn_end', ts: 4000, durationMs: 3000 };
+  const withSub = run([start, subStart(2000), subStop(3000), end]).agents.implementer;
+  const without = run([start, end]).agents.implementer;
+  assert.equal(withSub.subagents.count, 1);
+  without.subagents.count = 1;
+  assert.deepEqual(withSub, without);
+  assert.equal(withSub.subWaitTs, null);
+  for (const now of [4000, 4001, 4000 + SUB_SILENCE_MS]) {
+    assert.equal(agentStatus(withSub, now), 'idle');
+    assert.equal(agentStatus(without, now), 'idle');
+  }
+});
+
+test('subwait: a lost stop runs out after the silence limit with no new event; turn_start drops the entry', () => {
+  const events = [...waiting, { type: 'tool_start', ts: 5000, toolUseId: 'g', tool: 'Grep', sub }];
+  const limit = 5000 + SUB_SILENCE_MS;
+  const a = run(events).agents.implementer;
+  assert.equal(agentStatus(a, limit - 1), 'subwait');
+  assert.equal(agentStatus(a, limit), 'idle');
+  assert.deepEqual(aliveSubs(a, limit), []);
+  assert.equal(a.subs.length, 1);
+  const turnAt = (/** @type {number} */ ts) => run([...events, { type: 'turn_start', ts, origin: 'me' }]).agents.implementer;
+  assert.equal(turnAt(limit - 1).subs.length, 1);
+  assert.equal(turnAt(limit).subs.length, 0);
+});
+
+test('subwait: a new turn does not end the wait for the second subagent', () => {
+  const s = run(overlap.slice(0, -1));
+  const a = s.agents.implementer;
+  assert.equal(agentStatus(a, 5100), 'working');
+  assert.equal(subWaitStart(a, 5100), null);
+  reduce(s, ev(overlap.at(-1)));
+  assert.equal(agentStatus(a, 7000), 'subwait');
+  assert.equal(subWaitStart(a, 7000), 7000);
+  assert.deepEqual(a.subs.map((/** @type {any} */ x) => x.id), ['b']);
+});
+
+test('subwait: session_end ends the wait; needs_input wins over it and gives it back', () => {
+  const ended = run([...waiting, { type: 'session_end', ts: 4000 }]).agents.implementer;
+  assert.deepEqual(ended.subs, []);
+  assert.equal(ended.subWaitTs, null);
+  assert.equal(agentStatus(ended, 4000), 'idle');
+
+  const s = run([...waiting, { type: 'needs_input', ts: 4000, kind: 'permission', sub }]);
+  const a = s.agents.implementer;
+  assert.equal(agentStatus(a, 4000), 'needs_input');
+  assert.equal(a.subs[0].lastTs, 4000);
+  reduce(s, ev({ type: 'input_resolved', ts: 4500, sub }));
+  assert.equal(agentStatus(a, 4500), 'subwait');
+});
+
+test('subwait: an unknown subagent id creates no entry; its tokens still count', () => {
+  const s = run([{ type: 'tokens', ts: 1000, input: 1, output: 10, cacheRead: 100, cacheCreation: 1000, sub: { id: 'x', type: 'Explore' } }]);
+  const a = s.agents.implementer;
+  assert.deepEqual(a.subs, []);
+  assert.equal(a.subagents.tokens.total, 1111);
+  const before = structuredClone(a);
+  reduce(s, ev(subStop(1000, 'x')));
+  assert.deepEqual(a, before);
+});
+
+test('subwait: a repeated start replaces the entry', () => {
+  const a = run([subStart(1000), subStart(4000)]).agents.implementer;
+  assert.deepEqual(a.subs, [{ ...sub, startTs: 4000, lastTs: 4000 }]);
+  assert.equal(a.subagents.count, 2);
+});
+
+test('subwait: a subagent started with no open turn is waited for from its own start', () => {
+  for (const events of [[{ type: 'turn_end', ts: 1000 }, subStart(9000)], [subStart(9000)]]) {
+    const a = run(events).agents.implementer;
+    assert.equal(agentStatus(a, 9500), 'subwait');
+    assert.equal(subWaitStart(a, 9500), 9000);
+  }
+});
+
+test('subwait: a pool role never waits, its nested subagent is still listed', () => {
+  const pool = { agentId: 'p', agentType: 'implementer', pool: true };
+  const a = run([
+    { type: 'subagent_start', ts: 1000, ...pool }, { ...subStart(2000, 'n'), nested: true },
+    { type: 'subagent_stop', ts: 3000, ...pool },
+  ]).agents.implementer;
+  assert.equal(a.status, 'idle');
+  assert.equal(a.pool, true);
+  assert.equal(agentStatus(a, 3000), 'idle');
+  assert.deepEqual(aliveSubs(a, 3000).map((x) => x.id), ['n']);
+});
+
+test('subwait: the state depends on events only, no clock is read', (t) => {
+  const events = overlap.map(ev);
+  const replay = () => events.reduce((s, e) => reduce(s, e), createState({ roles }));
+  t.mock.method(Date, 'now', () => { throw new Error('clock read'); });
+  const s = replay();
+  assert.deepEqual(s, replay());
+  const a = s.agents.implementer;
+  assert.equal(agentStatus(a, 7000), 'subwait');
+  assert.equal(aliveSubs(a, 7000).length, 1);
+  assert.equal(subWaitStart(a, 7000), 7000);
+});
+
+test('subwait: the start does not move while the wait lasts', () => {
+  assert.equal(run(waiting.slice(0, 2)).agents.implementer.subWaitTs, null);
+  const s = run([...waiting, subStart(5000, 'b')]);
+  const a = s.agents.implementer;
+  assert.equal(subWaitStart(a, 5500), 3000);
+  reduce(s, ev(subStop(6000, 'a')));
+  assert.equal(subWaitStart(a, 6500), 3000);
+  reduce(s, ev(subStop(7000, 'b')));
+  assert.equal(a.subWaitTs, null);
+  assert.equal(subWaitStart(a, 7000), null);
+
+  const again = run([...waiting, subStart(4000)]).agents.implementer;
+  assert.equal(subWaitStart(again, 4000), 3000);
+});
+
+test('subwait: after a lost stop ran out a new subagent starts a new wait', () => {
+  const limit = 2000 + SUB_SILENCE_MS;
+  const startAt = (/** @type {number} */ ts) => subWaitStart(run([...waiting, subStart(ts, 'b')]).agents.implementer, ts);
+  assert.equal(startAt(limit), limit);
+  assert.equal(startAt(limit - 1), 3000);
+});
+
+test('subwait: a new turn clears the start, a message mixed into a turn does not', () => {
+  const turn = { type: 'turn_start', ts: 4000, origin: 'task' };
+  assert.equal(run([...waiting, turn]).agents.implementer.subWaitTs, null);
+  assert.equal(run([...waiting, { ...turn, continued: true }]).agents.implementer.subWaitTs, 3000);
+});
+
+test('subwait: a subagent silent at the end of the turn is waited for from that end once it shows up', () => {
+  const end = 2000 + SUB_SILENCE_MS + 1000;
+  const s = run([
+    { type: 'turn_start', ts: 1000, origin: 'message' }, subStart(2000), { type: 'turn_end', ts: end, durationMs: end - 1000 },
+  ]);
+  const a = s.agents.implementer;
+  assert.equal(agentStatus(a, end), 'idle');
+  assert.equal(subWaitStart(a, end), null);
+  reduce(s, ev({ type: 'tool_start', ts: end + 1000, toolUseId: 'g', tool: 'Grep', sub }));
+  assert.equal(agentStatus(a, end + 1000), 'subwait');
+  assert.equal(subWaitStart(a, end + 1000), end);
 });

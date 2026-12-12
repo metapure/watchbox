@@ -6,6 +6,8 @@ const DEFAULT_WEIGHTS = { input: 1, output: 5, cacheRead: 0.1, cacheCreation: 1.
 const MINUTE = 60_000;
 const BUCKET_SPAN = 60; // minutes kept for the 5 min / 1 h windows (SPEC 7)
 const CALLS_KEPT = 8; // recent pool runs shown on the node (SPEC 2.7)
+/** Hooks get lost: without a limit a lost SubagentStop would keep the role busy forever (SPEC 6.1.1). */
+export const SUB_SILENCE_MS = 10 * MINUTE;
 
 /**
  * @param {{ roles: { id: string, color?: string, optional?: boolean }[], tokenWeights?: Record<string, number> }} cfg
@@ -45,9 +47,13 @@ function newAgent(role) {
     status: 'idle',
     needsKind: null,
     turnStartTs: null,
+    /** @type {number | null} ts of the role's last turn_end */
+    turnEndTs: null,
+    /** @type {number | null} start of the running wait for a subagent (SPEC 6.1.1) */
+    subWaitTs: null,
     tool: null,
     skill: null,
-    /** @type {{ id: string, type: string }[]} */
+    /** @type {{ id: string, type: string, startTs: number, lastTs: number }[]} running subagents, outside the pool */
     subs: [],
     ticket: null,
     step: null,
@@ -107,6 +113,36 @@ export function shownRoles(state) {
 export function agentOf(state, role) {
   if (!state.agents[role]) state.agents[role] = newAgent(role);
   return state.agents[role];
+}
+
+/**
+ * Running subagents that still show signs of life, for any role, in a pool or not (SPEC 6.1.1).
+ * @param {any} agent @param {number} now @returns {{ id: string, type: string, startTs: number, lastTs: number }[]}
+ */
+export function aliveSubs(agent, now) {
+  return (agent?.subs ?? []).filter((/** @type {any} */ s) => now - s.lastTs < SUB_SILENCE_MS);
+}
+
+/**
+ * Status to show at `now` (SPEC 6.1.1). The stored one knows nothing of the silence rule: `reduce` has no clock.
+ * @param {any} agent @param {number} now @returns {'working' | 'needs_input' | 'subwait' | 'idle'}
+ */
+export function agentStatus(agent, now) {
+  if (!agent) return 'idle';
+  if (agent.status !== 'idle') return agent.status;
+  // A pool role has no turn_end: its turn is the pool run, so there is nothing to wait after.
+  if (agent.pool) return 'idle';
+  return aliveSubs(agent, now).length ? 'subwait' : 'idle';
+}
+
+/**
+ * Start of the running wait for a subagent, null when the role is not waiting (SPEC 6.1.1).
+ * Stored by `reduce`, not derived from the subagents alive now: it must not move while the wait lasts.
+ * @param {any} agent @param {number} now @returns {number | null}
+ */
+export function subWaitStart(agent, now) {
+  if (agentStatus(agent, now) !== 'subwait') return null;
+  return agent.subWaitTs ?? null;
 }
 
 /** @param {any} state @param {any} h */
@@ -249,6 +285,11 @@ export function reduce(state, ev) {
     a.lastTs = Math.max(a.lastTs, ev.ts);
     if (ev.ticket) a.ticket = ev.ticket;
     if (ev.step) a.step = ev.step;
+    if (ev.sub && !ev.pool) {
+      const sub = a.subs.find((/** @type {any} */ s) => s.id === ev.sub.id);
+      // Tokens of a stopped subagent come late: an unknown id must not bring it back (SPEC 6.1.1).
+      if (sub) sub.lastTs = Math.max(sub.lastTs, ev.ts);
+    }
   }
   if (ev.ticket) state.current = { ticket: ev.ticket, step: ev.step ?? state.current.step };
 
@@ -266,11 +307,13 @@ export function reduce(state, ev) {
       else state.hidden = {};
       break;
     case 'session_end':
-      if (a) Object.assign(a, { status: 'idle', turnStartTs: null, tool: null, needsKind: null });
+      if (a) Object.assign(a, { status: 'idle', turnStartTs: null, tool: null, needsKind: null, subs: [], subWaitTs: null });
       break;
     case 'turn_start':
       if (!a) break;
-      if (!ev.continued) Object.assign(a, { status: 'working', turnStartTs: ev.ts, needsKind: null });
+      // Lost stops must not pile up in the state.
+      a.subs = a.subs.filter((/** @type {any} */ s) => ev.ts - s.lastTs < SUB_SILENCE_MS);
+      if (!ev.continued) Object.assign(a, { status: 'working', turnStartTs: ev.ts, subWaitTs: null, needsKind: null });
       if (ev.origin === 'me') {
         upsertHandoff(state, {
           handoffId: ev.id, from: 'me', to: key, channel: 'prompt', sentTs: ev.ts, deliveredTs: ev.ts,
@@ -287,7 +330,7 @@ export function reduce(state, ev) {
         a.turns.lastMs = ev.durationMs;
         addToStep(state, ev, 'ms', ev.durationMs);
       }
-      Object.assign(a, { status: 'idle', turnStartTs: null, tool: null, skill: null, needsKind: null });
+      Object.assign(a, { status: 'idle', turnStartTs: null, turnEndTs: ev.ts, subWaitTs: a.subs.length ? ev.ts : null, tool: null, skill: null, needsKind: null });
       break;
     case 'tool_start':
       if (!a || (ev.sub && !ev.pool)) break;
@@ -303,7 +346,7 @@ export function reduce(state, ev) {
       a.skills[ev.name] = (a.skills[ev.name] ?? 0) + 1;
       a.skill = ev.name;
       break;
-    case 'subagent_start':
+    case 'subagent_start': {
       if (!a) break;
       if (ev.pool) {
         // A pool run is the role's turn: from start (spawn or resume) to stop (report handed back).
@@ -315,12 +358,20 @@ export function reduce(state, ev) {
         break;
       }
       a.subagents.count++;
-      a.subs.push({ id: ev.agentId, type: ev.agentType });
+      const waiting = a.subs.some((/** @type {any} */ s) => ev.ts - s.lastTs < SUB_SILENCE_MS);
+      const sub = { id: ev.agentId, type: ev.agentType, startTs: ev.ts, lastTs: ev.ts };
+      const i = a.subs.findIndex((/** @type {any} */ s) => s.id === ev.agentId);
+      if (i < 0) a.subs.push(sub);
+      else a.subs[i] = sub;
+      // No turn open (a lost hook, or a wait already running): the wait starts here unless one is under way.
+      if (a.turnStartTs === null && (!waiting || a.subWaitTs === null)) a.subWaitTs = ev.ts;
       break;
+    }
     case 'subagent_stop': {
       if (!a) break;
       if (!ev.pool) {
         a.subs = a.subs.filter((/** @type {any} */ s) => s.id !== ev.agentId);
+        if (!a.subs.length) a.subWaitTs = null;
         break;
       }
       const start = a.active[ev.agentId];
