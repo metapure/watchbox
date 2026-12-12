@@ -50,6 +50,11 @@ export function zoomAt(view, clock, ts, factor) {
   return fit(from2, from2 + next, clock);
 }
 
+/** Zoom factor of one wheel event; a fast flick changes the width at most twice. @param {number} deltaY px, down is wider */
+export function wheelFactor(deltaY) {
+  return Math.min(Math.max(1.25 ** (deltaY / 100), 0.5), 2);
+}
+
 /** @param {View} view @param {Clock} clock @param {number} dt ms, positive is later @returns {View} */
 export function panBy(view, clock, dt) {
   if (view.live && dt >= 0) return view;
@@ -60,7 +65,9 @@ export function panBy(view, clock, dt) {
 
 /** @param {Clock} clock @param {number} a @param {number} b @returns {View} */
 export function select(clock, a, b) {
-  return fit(Math.min(a, b), Math.max(a, b), clock);
+  const hi = Math.max(a, b);
+  // Too wide: keep the right edge, so that a selection up to "now" stays live instead of narrowing around its centre.
+  return fit(Math.max(Math.min(a, b), hi - MAX_SPAN), hi, clock);
 }
 
 /** @param {View} view @param {Clock} clock @returns {View} */

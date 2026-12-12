@@ -184,7 +184,7 @@ td.snip .f { color: var(--muted); white-space: pre-line; display: -webkit-box; -
 .tl-bar button { font: inherit; font-size: 13px; font-weight: 700; padding: 5px 12px; border: 2px solid var(--ink); border-radius: 999px; background: var(--card); cursor: pointer; }
 .tl-bar button.on { background: var(--ink); color: #fff; }
 .tl-bar .tl-now { margin-left: 12px; }
-.timeline { display: block; width: 100%; background: var(--card); border: 2.5px solid var(--ink); border-radius: var(--radius); box-shadow: var(--shadow); cursor: grab; touch-action: none; user-select: none; }
+.timeline { display: block; width: 100%; background: var(--card); border: 2.5px solid var(--ink); border-radius: var(--radius); box-shadow: var(--shadow); cursor: crosshair; touch-action: none; user-select: none; }
 .tl-lane { fill: transparent; }
 .tl-lane:nth-of-type(odd) { fill: #faf8f3; }
 .tl-grid { stroke: #b7b0a2; stroke-width: 1; opacity: .35; }
@@ -209,6 +209,7 @@ td.snip .f { color: var(--muted); white-space: pre-line; display: -webkit-box; -
 .tl-arrow { fill: #8f887a; }
 .tl-nowline { stroke: #ef4444; stroke-width: 2; }
 .tl-cross { stroke: var(--ink); stroke-width: 1; stroke-dasharray: 3 3; opacity: .6; pointer-events: none; }
+.tl-sel { fill: var(--ink); opacity: .14; pointer-events: none; }
 .tok-head { display: flex; align-items: center; justify-content: space-between; margin: 26px 0 10px; }
 .tok-title { margin: 0; font-size: 15px; font-weight: 800; }
 .tok-bar { display: flex; gap: 8px; }

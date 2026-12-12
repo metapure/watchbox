@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  bucketOf, DEFAULT_VIEW, fit, goLive, MAX_SPAN, MIN_SPAN, niceStep, panBy, resolve, select, zoomAt,
+  bucketOf, DEFAULT_VIEW, fit, goLive, MAX_SPAN, MIN_SPAN, niceStep, panBy, resolve, select, wheelFactor, zoomAt,
 } from '../public/tlview.js';
 
 /** @typedef {import('../public/tlview.js').View} View */
@@ -70,10 +70,18 @@ test('select: any direction, short ranges widen, the right edge is capped by now
   assert.deepEqual(select(clock, now - 10 * MIN, now + 5 * MIN), live(15 * MIN));
 });
 
+test('select wider than 7 days keeps the right edge', () => {
+  assert.deepEqual(select({ now, first: now - 30 * DAY }, now - 14 * DAY, now), live(MAX_SPAN));
+});
+
 test('goLive keeps the width', () => {
   assert.deepEqual(goLive(fixed(now - 50 * MIN, now - 30 * MIN), clock), live(20 * MIN));
   const v = live(5 * MIN);
   assert.equal(goLive(v, clock), v);
+});
+
+test('wheelFactor: 1.25 per 100 px, at most twice per event', () => {
+  assert.deepEqual([0, 100, -100, 10_000, -10_000].map(wheelFactor), [1, 1.25, 0.8, 2, 0.5]);
 });
 
 test('bucketOf: at most 60 columns', () => {

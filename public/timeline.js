@@ -2,7 +2,7 @@
 // Timeline (SPEC 6.3) and ticket view (SPEC 6.5). The timeline keeps its own event history (from /api/events, then
 // SSE): turns and tool marks are not part of the shared state, so the snapshot does not grow with them.
 import S from './strings.js';
-import { bucketOf, DEFAULT_VIEW, goLive, niceStep, panBy, resolve } from './tlview.js';
+import { bucketOf, DEFAULT_VIEW, goLive, niceStep, panBy, resolve, select, wheelFactor, zoomAt } from './tlview.js';
 import { agentKey, shownOthers, shownRoles } from '/src/state.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -47,6 +47,9 @@ const tl = {
   metric: /** @type {'weighted' | 'output' | 'all'} */ ('weighted'),
   /** @type {number | null} time under the pointer on the token chart */
   hover: null,
+  /** range under a drag, in time: a live window moves under a held mouse; `x` is the clientX of the press
+   * @type {{ a: number, b: number, x: number } | null} */
+  sel: null,
   /** last drawn x mapping, for the pointer */
   view: { from: 0, span: 1, W: 600 },
   first: 0,
@@ -185,41 +188,108 @@ export function initTimeline(deps) {
     if (raf) return;
     raf = requestAnimationFrame(() => { raf = 0; if (lastState) renderTimeline(deps, lastState); });
   };
+  /** Pointer as a fraction of the plot (0…1), null over the lane labels. The drawing is scaled and centred inside the
+   * bordered box, so the box alone would miss by up to ~15 px at the sides.
+   * @param {SVGSVGElement} s @param {number} clientX */
+  const plotAt = (s, clientX) => {
+    const m = /** @type {DOMMatrix} */ (s.getScreenCTM());
+    const px = (clientX - m.e) / m.a;
+    return px < LABEL_W ? null : Math.min((px - LABEL_W) / (tl.view.W - LABEL_W - 8), 1);
+  };
+  /** Time under the pointer, null over the lane labels. @param {SVGSVGElement} s @param {number} clientX */
+  const tsAt = (s, clientX) => {
+    const f = plotAt(s, clientX);
+    return f === null ? null : tl.view.from + f * tl.view.span;
+  };
   chart.addEventListener('pointermove', (e) => {
-    const r = chart.getBoundingClientRect();
-    const px = ((e.clientX - r.left) * tl.view.W) / r.width;
-    const ts = px < LABEL_W ? null : tl.view.from + ((px - LABEL_W) / (tl.view.W - LABEL_W - 8)) * tl.view.span;
+    const ts = tsAt(chart, e.clientX);
     if (ts === tl.hover) return;
     tl.hover = ts;
     redraw();
   });
   chart.addEventListener('pointerleave', () => { tl.hover = null; redraw(); });
-  // Scrolling or dragging back stops the live follow; "now" resumes it.
+  const clockNow = () => ({ now: deps.getNow(), first: tl.first });
+  // Scrolling back stops the live follow; "now" resumes it.
   const pan = (/** @type {number} */ px) => {
-    const clock = { now: deps.getNow(), first: tl.first };
+    const clock = clockNow();
     const { from, to } = resolve(tl.win, clock);
     const w = svg.clientWidth - LABEL_W;
     tl.win = panBy(tl.win, clock, (px / w) * (to - from));
     deps.rerender();
   };
-  // Both share one time axis: scrolling or dragging either moves both.
+  /** The anchor is a place in the window, not a moment of the last drawing: the clock has moved on since, and a live
+   * window zoomed at its right edge would freeze. @param {number} f 0…1 @param {number} factor */
+  const zoom = (f, factor) => {
+    const clock = clockNow();
+    const { from, to } = resolve(tl.win, clock);
+    tl.win = zoomAt(tl.win, clock, from + f * (to - from), factor);
+    deps.rerender();
+  };
+  // The edge of a live window means "now" whenever the mouse is released, so it is kept as Infinity, not as a moment.
+  const selEnd = (/** @type {number} */ ts) => (tl.win.live && ts >= tl.view.from + tl.view.span ? Infinity : ts);
+  /** The last press that selected nothing, half of a double click. The browser's own `dblclick` gets lost: a redraw
+   * under a held press removes the pressed element.
+   * @type {{ s: SVGSVGElement, t: number, x: number, y: number } | null} */
+  let tap = null;
+  const endSelect = () => {
+    tl.sel = null;
+    window.removeEventListener('keydown', onEscape);
+  };
+  const cancelSelect = () => { tap = null; endSelect(); redraw(); };
+  const onEscape = (/** @type {KeyboardEvent} */ e) => { if (e.key === 'Escape') cancelSelect(); };
+  // Both share one time axis: a gesture on either moves both.
   for (const s of [svg, chart]) {
     s.addEventListener('wheel', (e) => {
-      const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
-      if (!d) return;
+      const f = plotAt(s, e.clientX);
+      // Over the labels the page scrolls.
+      if (f === null || (!e.deltaX && !e.deltaY)) return;
       e.preventDefault();
-      pan(d);
+      // Firefox reports a mouse wheel in lines, not pixels.
+      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
+      const [dx, dy] = [e.deltaX * unit, e.deltaY * unit];
+      const sideways = Math.abs(dx) > Math.abs(dy);
+      // Browsers differ in which axis carries a Shift wheel.
+      if (e.shiftKey || sideways) pan(sideways ? dx : dy);
+      // Next to the "now" line counts as on it: a person cannot tell, and the live window would freeze.
+      else zoom(tl.win.live && (1 - f) * (tl.view.W - LABEL_W - 8) <= 6 ? 1 : f, wheelFactor(dy));
     }, { passive: false });
-    let dragX = /** @type {number | null} */ (null);
-    s.addEventListener('pointerdown', (e) => { dragX = e.clientX; s.setPointerCapture(e.pointerId); });
-    s.addEventListener('pointermove', (e) => {
-      if (dragX === null) return;
-      const dx = e.clientX - dragX;
-      if (Math.abs(dx) < 3) return;
-      dragX = e.clientX;
-      pan(-dx);
+    s.addEventListener('pointerdown', (e) => {
+      const ts = tsAt(s, e.clientX);
+      // Ctrl + click is the context menu on macOS: its pointerup may never come.
+      if (e.button !== 0 || e.ctrlKey || ts === null) return;
+      tl.sel = { a: selEnd(ts), b: selEnd(ts), x: e.clientX };
+      s.setPointerCapture(e.pointerId);
+      window.addEventListener('keydown', onEscape);
     });
-    s.addEventListener('pointerup', () => { dragX = null; });
+    s.addEventListener('pointermove', (e) => {
+      if (!tl.sel) return;
+      // The release was lost (a menu, another window).
+      if (!(e.buttons & 1)) return cancelSelect();
+      tl.sel.b = selEnd(tsAt(s, e.clientX) ?? tl.view.from);
+      redraw();
+    });
+    s.addEventListener('pointerup', (e) => {
+      if (!tl.sel) return;
+      const { sel } = tl;
+      const [a, b] = selBand(sel);
+      endSelect();
+      // A shaky click is not a selection. The band alone is not enough: a live window slides under a held press, so it
+      // grows without the hand moving.
+      if (b - a >= 5 && Math.abs(e.clientX - sel.x) >= 5) {
+        const clock = clockNow();
+        tl.win = select(clock, Math.min(sel.a, clock.now), Math.min(sel.b, clock.now));
+        // The moment under the pointer is another one now; the next move brings the tooltip back.
+        tl.hover = null;
+        tap = null;
+      } else if (tap?.s === s && e.timeStamp - tap.t < 400 && Math.abs(e.clientX - tap.x) <= 5 && Math.abs(e.clientY - tap.y) <= 5) {
+        tap = null;
+        zoom(0.5, 2);
+      } else {
+        tap = { s, t: e.timeStamp, x: e.clientX, y: e.clientY };
+      }
+      deps.rerender();
+    });
+    s.addEventListener('pointercancel', cancelSelect);
   }
   return deps;
 }
@@ -234,6 +304,17 @@ function tickLabel(deps, t, step, span) {
   if (span <= 86_400_000) return time;
   const date = new Date(t).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' });
   return step < 86_400_000 ? `${date} ${time}` : date;
+}
+
+/** Says which tick labels to draw, left to right, so that they do not overlap. @param {number} step @param {number} span */
+function labelFits(step, span) {
+  const gap = step < 60_000 ? 58 : step >= 86_400_000 ? 46 : span <= 86_400_000 ? 42 : 78;
+  let last = -Infinity;
+  return (/** @type {number} */ x) => {
+    if (x - last < gap) return false;
+    last = x;
+    return true;
+  };
 }
 
 /**
@@ -302,8 +383,10 @@ export function renderTimeline(deps, state) {
   const step = niceStep(span);
   // Ticks count from local midnight, not UTC: days and 6 h / 12 h steps fall on it.
   const off = new Date(from).getTimezoneOffset() * 60_000;
+  const fits = labelFits(step, to - from);
   for (let t = Math.ceil((from - off) / step) * step + off; t <= to; t += step) {
     svg.append(el('line', { x1: x(t), x2: x(t), y1: 0, y2: H - 24, class: 'tl-grid' }));
+    if (!fits(x(t))) continue;
     const lbl = el('text', { x: x(t), y: H - 8, class: 'tl-tick' });
     lbl.textContent = tickLabel(deps, t, step, to - from);
     svg.append(lbl);
@@ -382,9 +465,25 @@ export function renderTimeline(deps, state) {
   svg.append(...marks);
   // now marker
   if (now >= from && now <= to) svg.append(el('line', { x1: x(now), x2: x(now), y1: 0, y2: H - 24, class: 'tl-nowline' }));
-  if (tl.hover !== null && tl.hover >= from && tl.hover <= to) svg.append(el('line', { x1: x(tl.hover), x2: x(tl.hover), y1: 0, y2: H - 24, class: 'tl-cross' }));
   tl.view = { from, span, W };
+  drawSel(svg, 0, H - 24);
+  if (tl.hover !== null && tl.hover >= from && tl.hover <= to) svg.append(el('line', { x1: x(tl.hover), x2: x(tl.hover), y1: 0, y2: H - 24, class: 'tl-cross' }));
   renderTokens(deps, state, { lanes: lanes.filter((r) => r !== 'me'), now, from, to, W, x, step, off });
+}
+
+/** Left and right side of the selection band as drawn, clipped to the plot. Left is past right when nothing of it is
+ * in the plot. @param {{ a: number, b: number }} sel */
+function selBand(sel) {
+  const { from, span, W } = tl.view;
+  const x = (/** @type {number} */ ts) => LABEL_W + ((ts - from) / span) * (W - LABEL_W - 8);
+  return [Math.max(x(Math.min(sel.a, sel.b)), LABEL_W), Math.min(x(Math.max(sel.a, sel.b)), W - 8)];
+}
+
+/** Band of the drag selection. @param {SVGSVGElement} svg @param {number} y1 @param {number} y2 */
+function drawSel(svg, y1, y2) {
+  if (!tl.sel) return;
+  const [a, b] = selBand(tl.sel);
+  if (b > a) svg.append(el('rect', { x: a, y: y1, width: b - a, height: y2 - y1, class: 'tl-sel' }));
 }
 
 /** 1, 2, 2.5, 5 × 10^k at or above n. @param {number} n */
@@ -437,8 +536,10 @@ function renderTokens(deps, state, v) {
     l.textContent = n ? `${deps.fmtTok(Math.round(n))}${S.tokens.perMin}` : '0';
     svg.append(l);
   }
+  const fits = labelFits(step, to - from);
   for (let t = Math.ceil((from - off) / step) * step + off; t <= to; t += step) {
     svg.append(el('line', { x1: x(t), x2: x(t), y1: top, y2: base, class: 'tl-grid' }));
+    if (!fits(x(t))) continue;
     const lbl = el('text', { x: x(t), y: H - 8, class: 'tl-tick' });
     lbl.textContent = tickLabel(deps, t, step, to - from);
     svg.append(lbl);
@@ -464,6 +565,7 @@ function renderTokens(deps, state, v) {
       acc += n;
     }
   }
+  drawSel(svg, top, base);
   if (tl.hover !== null && tl.hover >= from && tl.hover <= to) svg.append(el('line', { x1: x(tl.hover), x2: x(tl.hover), y1: top, y2: base, class: 'tl-cross' }));
   if (now >= from && now <= to) svg.append(el('line', { x1: x(now), x2: x(now), y1: top, y2: base, class: 'tl-nowline' }));
   // Tooltip of the column under the pointer: every role and the system, per minute.
