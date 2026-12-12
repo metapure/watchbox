@@ -22,6 +22,6 @@ updated: '2026-12-12'
 
 ## Question
 
-After a clean pilot: one paragraph each for implementer, reviewer and qa on where the step spec and status now live; promote the pilot orchestrator to `~/.claude/agents/`; update project-local copies (a project may have its own vendored koji and different commit rules). The `harness` launcher needs no change unless the decisions say otherwise.
+After a clean pilot: implementer, reviewer and qa prompts need no change (the step protocol is untouched); promote the pilot orchestrator to `~/.claude/agents/`; update project-local copies (a project may have its own vendored koji and different commit rules). The `harness` launcher needs no change unless the decisions say otherwise.
 
 

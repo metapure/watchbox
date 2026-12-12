@@ -22,6 +22,6 @@ updated: '2026-12-12'
 
 ## Question
 
-Run one small ticket end to end with the pilot orchestrator; implementer, reviewer and qa on their current prompts. watchbox phase tracking will be partly blind for this run: record exactly what the dashboard missed, as input for the watchbox ticket. Candidate: WB-002.
+Run one small ticket end to end with the pilot orchestrator; implementer, reviewer and qa on their current prompts. Acceptance: watchbox shows the same phases as on a notes-only run, and after a `/clear` mid-ticket a fresh orchestrator continues from koji plus the open step folder without help. Candidate: WB-002.
 
 

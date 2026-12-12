@@ -10,7 +10,7 @@ created: '2026-12-12'
 
 ## Destination
 
-Harness roles keep ticket, step order, step status and claim in koji; reports, reviews and QA stay as working files under .claude/notes; SendMessage stays the transport; watchbox shows phases for a koji-driven run as well as it does for the notes protocol today.
+koji holds the signal of harness work: ticket descriptions, the step list, choices made and enough state to continue a ticket from a clean orchestrator session. The notes protocol under .claude/notes (spec, report, review, qa, status markers) is unchanged, so watchbox shows exactly what it shows today and needs no change. SendMessage stays the transport.
 
 ## Notes
 
@@ -22,12 +22,15 @@ Harness roles keep ticket, step order, step status and claim in koji; reports, r
 ## Decisions
 
 <!-- one line per resolved ticket — written by `koji task resolve` -->
+- [[WB-017-who-writes-koji-orchestrator-only-or-do-roles-clai|Who writes koji: orchestrator only, or do roles claim and move their own step?]] (WB-017) — Orchestrator only. It is the single writer of every koji ticket and step task, as it is the single writer of spec.md tod…
+- [[WB-014-where-does-a-step-spec-live-koji-task-body-or-spec|Where does a step spec live: koji task body or spec.md?]] (WB-014) — spec.md stays in .claude/notes with all its appended sections; the notes protocol is unchanged so watchbox loses nothing…
+- [[WB-015-how-are-spec-check-fix-rounds-and-accepted-vs-comm|How are spec-check, fix rounds and accepted vs committed expressed over six koji statuses?]] (WB-015) — They are not expressed in koji. Spec check, fix rounds, accepted and committed stay in the spec.md status line and secti…
+- [[WB-016-what-gets-committed-to-the-vault-specs-and-outcome|What gets committed to the vault: specs and outcome only, or reports and reviews too?]] (WB-016) — Only signal: the ticket body (description, step list with shas, decisions, outcome) and knowledge entries for choices wo…
 
 ## Not yet specified
 
 <!-- in-scope fog you cannot ticket yet; graduates as the frontier advances -->
 
-- Whether watchbox should show koji state directly (ticket list, frontier) rather than only infer phases.
 - Use of `koji search` and knowledge entries by the orchestrator when planning a new ticket.
 - Pool mode (SPEC 2.7: one orchestrator with subagents) on koji.
 
@@ -38,6 +41,8 @@ Harness roles keep ticket, step order, step status and claim in koji; reports, r
 - Replacing SendMessage as the wake-up channel.
 - Migrating WB-001 mid-flight: it finishes on the notes protocol.
 - Sprints and points in this vault.
+- Specs, reports, reviews, rounds and other per-step working material in koji.
+- Any watchbox code or SPEC change for koji. Marker language is its own ticket, WB-009.
 
 ## Tasks
 

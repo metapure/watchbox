@@ -4,7 +4,7 @@ aliases:
   - WB-022
 title: 'watchbox learns koji: SPEC 2.6, 5.1, 6.6 first, then code'
 type: errand
-status: backlog
+status: canceled
 domain: WB
 assignee: ''
 sprint: ''
@@ -16,7 +16,7 @@ blocked_by:
   - '[[WB-021-pilot-run-of-one-small-ticket-on-the-koji-backed-o|WB-021]]'
 tags:
   - domain/WB
-  - status/backlog
+  - status/canceled
   - type/errand
 created: '2026-12-12'
 updated: '2026-12-12'
@@ -26,4 +26,6 @@ updated: '2026-12-12'
 
 SPEC first (2.6 config, 5.1 note touches, 6.6 step phases), then code, through the normal milestone flow. Scope comes from the research and marker decisions plus the gaps recorded in the pilot run. Becomes one or more `story` tickets when it is clear enough to build.
 
+## Canceled
 
+Not needed: the notes protocol is unchanged, watchbox needs no koji support.

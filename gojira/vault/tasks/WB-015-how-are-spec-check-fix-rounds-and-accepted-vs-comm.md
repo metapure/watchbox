@@ -6,7 +6,7 @@ title: >-
   How are spec-check, fix rounds and accepted vs committed expressed over six
   koji statuses?
 type: grilling
-status: backlog
+status: done
 domain: WB
 assignee: ''
 sprint: ''
@@ -15,7 +15,7 @@ points: 0
 blocked_by: []
 tags:
   - domain/WB
-  - status/backlog
+  - status/done
   - type/grilling
 created: '2026-12-12'
 updated: '2026-12-12'
@@ -29,4 +29,6 @@ Options: (a) map coarsely (todo = spec ready, in-progress = work or fixes, revie
 
 Tags outside koji's own namespaces survive every write (tags.ts), so (a) with tags needs no engine change.
 
+## Resolution
 
+They are not expressed in koji. Spec check, fix rounds, accepted and committed stay in the spec.md status line and sections, where watchbox reads them. koji status is per ticket and coarse: backlog, in-progress while any step is open, done when the last step is committed, canceled if dropped.

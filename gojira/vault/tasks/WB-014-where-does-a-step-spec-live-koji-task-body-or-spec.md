@@ -4,7 +4,7 @@ aliases:
   - WB-014
 title: 'Where does a step spec live: koji task body or spec.md?'
 type: grilling
-status: backlog
+status: done
 domain: WB
 assignee: ''
 sprint: ''
@@ -13,7 +13,7 @@ points: 0
 blocked_by: []
 tags:
   - domain/WB
-  - status/backlog
+  - status/done
   - type/grilling
 created: '2026-12-12'
 updated: '2026-12-12'
@@ -27,4 +27,6 @@ Constraints: one writer per file (koji has no per-file locking beyond id allocat
 
 Lean: (a), since the orchestrator is the only writer of spec.md today.
 
+## Resolution
 
+spec.md stays in .claude/notes with all its appended sections; the notes protocol is unchanged so watchbox loses nothing. koji holds the ticket only: goal, constraints, the step list as lines in the ticket body (one line per step, commit sha when done), decisions and the final outcome. It replaces .claude/notes/<ID>/<ID>.md and INDEX.md, which watchbox treats as bookkeeping. Steps are not koji child tasks: one file per ticket, no extra ids, no step status duplicated with the spec.md status line.
