@@ -2,12 +2,13 @@
 // Timeline (SPEC 6.3) and ticket view (SPEC 6.5). The timeline keeps its own event history (from /api/events, then
 // SSE): turns and tool marks are not part of the shared state, so the snapshot does not grow with them.
 import S from './strings.js';
+import { bucketOf, DEFAULT_VIEW, goLive, niceStep, panBy, resolve } from './tlview.js';
 import { agentKey, shownOthers, shownRoles } from '/src/state.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const LANE_H = 44;
 const LABEL_W = 160;
-const SCALES = /** @type {const} */ ([['5m', 5 * 60_000], ['30m', 30 * 60_000], ['2h', 2 * 3600_000], ['all', 0]]);
+const SCALES = /** @type {const} */ ([['5m', 5 * 60_000], ['30m', 30 * 60_000], ['2h', 2 * 3600_000], ['all', 'all']]);
 
 /** Tool category by name; colors in style.css (`.tk-<cat>`). @param {string} tool */
 export function toolCategory(tool) {
@@ -49,10 +50,8 @@ const tl = {
   /** last drawn x mapping, for the pointer */
   view: { from: 0, span: 1, W: 600 },
   first: 0,
-  scale: '30m',
-  live: true,
-  /** right edge when not live */
-  viewEnd: 0,
+  /** the window (SPEC 6.3.1) */
+  win: /** @type {import('./tlview.js').View} */ (DEFAULT_VIEW),
 };
 
 export function timelineReset() {
@@ -165,8 +164,9 @@ export function initTimeline(deps) {
   bar.addEventListener('click', (e) => {
     const b = /** @type {HTMLElement} */ (e.target).closest('button');
     if (!b) return;
-    if (b.dataset.scale) tl.scale = b.dataset.scale;
-    if (b.dataset.now) tl.live = true;
+    const scale = SCALES.find(([k]) => k === b.dataset.scale);
+    if (scale) tl.win = { live: true, span: scale[1] };
+    if (b.dataset.now) tl.win = goLive(tl.win, { now: deps.getNow(), first: tl.first });
     deps.rerender();
   });
   const svg = /** @type {SVGSVGElement} */ (deps.root.querySelector('svg.timeline'));
@@ -196,12 +196,10 @@ export function initTimeline(deps) {
   chart.addEventListener('pointerleave', () => { tl.hover = null; redraw(); });
   // Scrolling or dragging back stops the live follow; "now" resumes it.
   const pan = (/** @type {number} */ px) => {
-    const { from, to } = windowOf(deps.getNow());
+    const clock = { now: deps.getNow(), first: tl.first };
+    const { from, to } = resolve(tl.win, clock);
     const w = svg.clientWidth - LABEL_W;
-    const end = Math.min(deps.getNow(), to + (px / w) * (to - from));
-    tl.live = false;
-    tl.viewEnd = Math.max(end, tl.first + 1000);
-    if (end >= deps.getNow()) tl.live = true;
+    tl.win = panBy(tl.win, clock, (px / w) * (to - from));
     deps.rerender();
   };
   // Both share one time axis: scrolling or dragging either moves both.
@@ -229,12 +227,13 @@ export function initTimeline(deps) {
 /** @type {any} the state of the last render, for hover redraws */
 let lastState = null;
 
-/** @param {number} now */
-function windowOf(now) {
-  const span = SCALES.find(([k]) => k === tl.scale)?.[1] ?? 0;
-  const to = tl.live ? now : tl.viewEnd;
-  if (!span) return { from: tl.first || now - 60_000, to: tl.live ? now : Math.max(tl.viewEnd, now) };
-  return { from: to - span, to };
+/** Dates show only when the window is longer than a day. @param {any} deps @param {number} t @param {number} step @param {number} span */
+function tickLabel(deps, t, step, span) {
+  if (step < 60_000) return deps.fmtTime(t).slice(0, 8);
+  const time = deps.fmtTime(t).slice(0, 5);
+  if (span <= 86_400_000) return time;
+  const date = new Date(t).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' });
+  return step < 86_400_000 ? `${date} ${time}` : date;
 }
 
 /**
@@ -247,11 +246,12 @@ export function renderTimeline(deps, state) {
   const svg = /** @type {SVGSVGElement} */ (deps.root.querySelector('svg.timeline'));
   for (const b of Array.from(deps.root.querySelectorAll('.tl-bar button'))) {
     const btn = /** @type {HTMLElement} */ (b);
-    btn.classList.toggle('on', btn.dataset.scale === tl.scale || (btn.dataset.now === '1' && tl.live));
+    const scale = SCALES.find(([k]) => k === btn.dataset.scale);
+    btn.classList.toggle('on', tl.win.live && (btn.dataset.now === '1' || tl.win.span === scale?.[1]));
   }
   const lanes = [...shownRoles(state), ...shownOthers(state), 'me'];
   const W = Math.max(svg.clientWidth, 600);
-  const { from, to } = windowOf(now);
+  const { from, to } = resolve(tl.win, { now, first: tl.first });
   const inView = (/** @type {{ start: number, end: number | null }} */ s) => (s.end ?? now) >= from && s.start <= to;
   // Lines only for runs in view, packed: one run in view is a plain bar, lines used long ago leave no gap.
   /** @type {Record<string, Map<number, number>>} role -> run line -> drawn line */
@@ -300,10 +300,12 @@ export function renderTimeline(deps, state) {
     svg.append(name);
   }
   const step = niceStep(span);
-  for (let t = Math.ceil(from / step) * step; t <= to; t += step) {
+  // Ticks count from local midnight, not UTC: days and 6 h / 12 h steps fall on it.
+  const off = new Date(from).getTimezoneOffset() * 60_000;
+  for (let t = Math.ceil((from - off) / step) * step + off; t <= to; t += step) {
     svg.append(el('line', { x1: x(t), x2: x(t), y1: 0, y2: H - 24, class: 'tl-grid' }));
     const lbl = el('text', { x: x(t), y: H - 8, class: 'tl-tick' });
-    lbl.textContent = deps.fmtTime(t).slice(0, step >= 60_000 ? 5 : 8);
+    lbl.textContent = tickLabel(deps, t, step, to - from);
     svg.append(lbl);
   }
   // Handoffs: a quiet elbow under the activity. Dashed along the sender while in flight, then straight across to
@@ -382,15 +384,7 @@ export function renderTimeline(deps, state) {
   if (now >= from && now <= to) svg.append(el('line', { x1: x(now), x2: x(now), y1: 0, y2: H - 24, class: 'tl-nowline' }));
   if (tl.hover !== null && tl.hover >= from && tl.hover <= to) svg.append(el('line', { x1: x(tl.hover), x2: x(tl.hover), y1: 0, y2: H - 24, class: 'tl-cross' }));
   tl.view = { from, span, W };
-  renderTokens(deps, state, { lanes: lanes.filter((r) => r !== 'me'), now, from, to, W, x, step });
-}
-
-/** Bucket of the token chart: fixed per scale, about 80 columns for "all". @param {number} span */
-function bucketOf(span) {
-  const fixed = /** @type {Record<string, number>} */ ({ '5m': 10_000, '30m': 30_000, '2h': 2 * 60_000 })[tl.scale];
-  if (fixed) return fixed;
-  for (const b of [10_000, 30_000, 60_000, 2 * 60_000, 5 * 60_000, 10 * 60_000, 15 * 60_000, 30 * 60_000]) if (span / b <= 90) return b;
-  return 3600_000;
+  renderTokens(deps, state, { lanes: lanes.filter((r) => r !== 'me'), now, from, to, W, x, step, off });
 }
 
 /** 1, 2, 2.5, 5 × 10^k at or above n. @param {number} n */
@@ -402,7 +396,7 @@ function niceCeil(n) {
 /**
  * Tokens per minute (SPEC 6.3): stacked columns by role on the timeline's time axis; the stack top is the system.
  * @param {any} deps @param {any} state
- * @param {{ lanes: string[], now: number, from: number, to: number, W: number, x: (ts: number) => number, step: number }} v
+ * @param {{ lanes: string[], now: number, from: number, to: number, W: number, x: (ts: number) => number, step: number, off: number }} v
  */
 function renderTokens(deps, state, v) {
   const svg = /** @type {SVGSVGElement} */ (deps.root.querySelector('svg.tokchart'));
@@ -411,7 +405,7 @@ function renderTokens(deps, state, v) {
     const btn = /** @type {HTMLElement} */ (b);
     btn.classList.toggle('on', btn.dataset.metric === tl.metric);
   }
-  const { lanes, now, from, to, W, x } = v;
+  const { lanes, now, from, to, W, x, step, off } = v;
   const H = 170;
   const top = 12;
   const base = H - 26;
@@ -423,12 +417,12 @@ function renderTokens(deps, state, v) {
   const val = (/** @type {typeof tl.tokens[number]} */ t) => (tl.metric === 'output' ? t.output
     : tl.metric === 'all' ? t.input + t.output + t.cacheRead + t.cacheCreation
       : t.input * w.input + t.output * w.output + t.cacheRead * w.cacheRead + t.cacheCreation * w.cacheCreation);
-  const b0 = Math.floor(from / size) * size;
+  const b0 = Math.floor((from - off) / size) * size + off;
   /** @type {Map<number, Record<string, number>>} bucket start -> role -> tokens */
   const buckets = new Map();
   for (const t of tl.tokens) {
     if (t.ts < b0 || t.ts > to || !lanes.includes(t.r)) continue;
-    const b = Math.floor(t.ts / size) * size;
+    const b = Math.floor((t.ts - off) / size) * size + off;
     const m = buckets.get(b) ?? {};
     m[t.r] = (m[t.r] ?? 0) + val(t);
     buckets.set(b, m);
@@ -443,10 +437,10 @@ function renderTokens(deps, state, v) {
     l.textContent = n ? `${deps.fmtTok(Math.round(n))}${S.tokens.perMin}` : '0';
     svg.append(l);
   }
-  for (let t = Math.ceil(from / v.step) * v.step; t <= to; t += v.step) {
+  for (let t = Math.ceil((from - off) / step) * step + off; t <= to; t += step) {
     svg.append(el('line', { x1: x(t), x2: x(t), y1: top, y2: base, class: 'tl-grid' }));
     const lbl = el('text', { x: x(t), y: H - 8, class: 'tl-tick' });
-    lbl.textContent = deps.fmtTime(t).slice(0, v.step >= 60_000 ? 5 : 8);
+    lbl.textContent = tickLabel(deps, t, step, to - from);
     svg.append(lbl);
   }
   if (!buckets.size) {
@@ -454,7 +448,7 @@ function renderTokens(deps, state, v) {
     e.textContent = S.tokens.empty;
     svg.append(e);
   }
-  const hb = tl.hover === null ? null : Math.floor(tl.hover / size) * size;
+  const hb = tl.hover === null ? null : Math.floor((tl.hover - off) / size) * size + off;
   for (const [b, m] of buckets) {
     const a = Math.max(x(b), LABEL_W);
     const z = Math.min(x(b + size), W - 8);
@@ -488,14 +482,6 @@ function renderTokens(deps, state, v) {
   const right = px > svg.clientWidth / 2;
   tip.style.left = right ? '' : `${px + 14}px`;
   tip.style.right = right ? `${svg.clientWidth - px + 14}px` : '';
-}
-
-/** @param {number} span */
-function niceStep(span) {
-  for (const s of [10_000, 30_000, 60_000, 2 * 60_000, 5 * 60_000, 10 * 60_000, 15 * 60_000, 30 * 60_000, 3600_000, 2 * 3600_000, 6 * 3600_000]) {
-    if (span / s <= 10) return s;
-  }
-  return 12 * 3600_000;
 }
 
 // ---------- ticket view ----------
