@@ -1,0 +1,9 @@
+.DS_Store
+.claude/
+gojira/node_modules/
+gojira/dist/
+gojira/.build-hash
+gojira/vault/.search-cache.json
+gojira/vault/.obsidian/plugins/*/main.js
+gojira/vault/.obsidian/plugins/*/styles.css
+gojira/vault/.obsidian/workspace.json

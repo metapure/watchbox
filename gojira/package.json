@@ -1,0 +1,24 @@
+{
+  "name": "gojira",
+  "version": "0.2.0",
+  "description": "Obsidian-powered sprint board CLI",
+  "type": "module",
+  "bin": {
+    "gojira": "./dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "test": "npm run build && node --test \"test/*.test.js\""
+  },
+  "dependencies": {
+    "@huggingface/transformers": "^3.8.1",
+    "cli-table3": "^0.6.5",
+    "gray-matter": "^4.0.3",
+    "minisearch": "^7.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.10",
+    "typescript": "^5.8.2"
+  }
+}

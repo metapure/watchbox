@@ -48,6 +48,17 @@ watchbox.config.json   default config (SPEC section 2.6)
 test/                  node --test
 ```
 
+## Task tracker (koji)
+
+Tickets live in `gojira/vault/` as Markdown, driven by the `koji` CLI (`node gojira/dist/cli.js` when the shell
+alias is absent). `koji --help` is the command reference; add `--ai` for plain output. Domain `WB` for work on
+watchbox, `WAY` for wayfinding maps. Never edit vault frontmatter by hand: use the CLI. Vault changes are shared
+only once committed.
+
+`gojira/` is a vendored tool (source: `metapure/koji`, version in `gojira/.gojira-engine-version`) with its own
+`package.json` and dependencies. It is not part of watchbox: the zero-dependency rule below does not apply to it,
+watchbox code never imports from it, and it is not edited here (changes go upstream and are re-vendored).
+
 ## Hard constraints
 
 - Privacy (SPEC section 8): never persist `tool_input.content`, `new_string`, `tool_response`, Bash command text or
@@ -63,7 +74,7 @@ test/                  node --test
 
 ## Checks
 
-- `node --test` before every report.
+- `npm test` before every report (`node --test "test/*.test.js"`; a bare `node --test` also picks up `gojira/test/`).
 - M1 onward: `node bin/watchbox.js serve --demo --speed 20` and look at the page in a browser.
 - Fixtures in `test/fixtures/` are synthetic and anonymized (`TICKET-123`, "implement endpoint X"). Never paste real
   transcripts, code or ticket text from other projects into this repo.

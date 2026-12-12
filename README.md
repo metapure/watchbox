@@ -12,7 +12,7 @@ node bin/watchbox.js serve --demo --scenario pool --speed 20   # the same, one o
 node bin/watchbox.js install <project-dir>      # hooks into <project-dir>/.claude/settings.local.json, with a backup
 node bin/watchbox.js uninstall <project-dir>    # removes only watchbox hooks, with a backup
 node bin/watchbox.js replay <events.jsonl>      # a recording: read-only, hooks get 404, clock stopped at the last event
-node --test
+npm test
 ```
 
 Flags: `--port N`, `--data-dir DIR`, `--config FILE`, `--debug-raw` (writes raw hook payloads, code included, to
