@@ -1,0 +1,4 @@
+{
+  "compilerOptions": { "checkJs": true, "target": "es2023", "module": "nodenext", "lib": ["es2023", "dom"], "noEmit": true },
+  "include": ["bin", "src", "public", "test"]
+}

@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>watchbox</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="brand-bar"></span>
+      <div>
+        <h1 id="title"></h1>
+        <p id="subtitle"></p>
+      </div>
+    </div>
+    <div class="top-right">
+      <span id="mode" class="pill pill-black"></span>
+      <span id="conn" class="conn"><i></i><span></span></span>
+    </div>
+  </header>
+
+  <main>
+    <section class="panel" id="graph-panel">
+      <h2 class="panel-title" data-n="1"></h2>
+      <div id="edge-since" class="edge-since"></div>
+      <div id="ticket-strip" class="ticket-strip"></div>
+      <div id="others" class="others"></div>
+      <svg id="graph" viewBox="0 0 1200 600" role="img"></svg>
+      <div id="legend" class="legend"></div>
+    </section>
+
+    <section class="panel" id="agents-panel">
+      <h2 class="panel-title" data-n="2"></h2>
+      <div id="cards" class="cards"></div>
+      <p id="share-note" class="note"></p>
+    </section>
+
+    <section class="panel" id="timeline-panel">
+      <h2 class="panel-title" data-n="3"></h2>
+      <div class="tl-bar"></div>
+      <svg id="timeline" class="timeline"></svg>
+      <div id="tl-legend" class="legend"></div>
+      <div class="tok-head"><h3 class="tok-title"></h3><div class="tok-bar"></div></div>
+      <div class="tok-wrap"><svg id="tokchart" class="timeline tokchart"></svg><div class="tok-tip" hidden></div></div>
+    </section>
+
+    <section class="panel" id="ticket-panel">
+      <h2 class="panel-title" data-n="4"></h2>
+      <div class="filters"><select id="f-ticket-view"></select></div>
+      <div class="tk-steps"></div>
+    </section>
+
+    <section class="panel" id="log-panel">
+      <h2 class="panel-title" data-n="5"></h2>
+      <div class="filters">
+        <select id="f-ticket"></select>
+        <select id="f-role"></select>
+      </div>
+      <div class="table-wrap">
+        <table id="log">
+          <thead></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

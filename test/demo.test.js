@@ -1,0 +1,83 @@
+// @ts-check
+// End to end: the demo scenario through Pipeline and a real Store, then a restart from events.jsonl.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { test } from 'node:test';
+import { Demo, PRIVACY_MARKER } from '../src/demo.js';
+import { Pipeline } from '../src/pipeline.js';
+import { Store } from '../src/store.js';
+import { testConfig, tmpDir } from './helpers.js';
+
+test('demo scenario: handoffs, statuses, privacy, restart', async () => {
+  const cfg = testConfig();
+  const dir = tmpDir();
+  // Scenario time only (no real timers), so timing windows are deterministic under any machine load.
+  const origin = Date.now();
+  /** @type {Demo | undefined} */
+  let demo;
+  const clock = () => origin + (demo?.elapsedMs ?? 0);
+  const store = new Store(dir);
+  const p = new Pipeline({ config: cfg, store, clock, speed: Infinity });
+  /** @type {string[]} */
+  const statuses = [];
+  p.listeners.add(() => {
+    const s = p.state.agents.implementer?.status;
+    if (s && statuses.at(-1) !== s) statuses.push(s);
+  });
+  demo = new Demo({ pipeline: p, clock, speed: Infinity, instant: true });
+  await demo.run();
+  demo.cleanup();
+  const file = path.join(dir, 'events.jsonl');
+
+  // Privacy: the marker planted in tool_input.content, new_string, Bash command and tool_response is not stored.
+  const text = fs.readFileSync(file, 'utf8');
+  assert.ok(!text.includes(PRIVACY_MARKER));
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  const events = text.trim().split('\n').map((l) => JSON.parse(l));
+  for (const e of events) assert.ok(e.id && e.ts && e.type && e.role, JSON.stringify(e));
+
+  // Every handoff of the scenario: 1 prompt + 13 messages (file writes folded into their pointer messages).
+  const hs = p.state.handoffs;
+  assert.equal(hs.length, 14, JSON.stringify(hs.map((/** @type {any} */ h) => [h.from, h.to, h.channel, h.path, h.status])));
+  assert.ok(hs.every((/** @type {any} */ h) => h.status === 'delivered' && Number.isFinite(h.latencyMs)));
+  assert.deepEqual(p.state.edges, {
+    'me>orchestrator': 1, 'orchestrator>reviewer': 4, 'reviewer>orchestrator': 3,
+    'orchestrator>implementer': 3, 'implementer>orchestrator': 3,
+  });
+  // The busy reviewer got one message by queue only (no new turn).
+  const queuedOnly = events.filter((e) => e.type === 'message_delivered' && !e.consumed).length -
+    events.filter((e) => e.type === 'message_delivered' && e.consumed).length;
+  assert.equal(queuedOnly, 1);
+  assert.deepEqual(statuses, ['idle', 'working', 'idle', 'working', 'needs_input', 'working', 'idle', 'working', 'idle']);
+
+  const step = p.state.tickets['TICKET-123'].steps['02-endpoint-x'];
+  assert.equal(step.status, 'закоммичен abc1234');
+  assert.equal(step.files['report.md'].lastRound, 2);
+  assert.equal(p.state.agents.reviewer.skills['security-review'], 1);
+  assert.equal(p.state.agents.reviewer.subagents.count, 1);
+  // Step phases (SPEC 6.6) and rounds (SPEC 6.5) of the scenario.
+  const ph = step;
+  assert.deepEqual(ph.phases.map((/** @type {any} */ x) => x.phase + (x.round ?? '')),
+    ['spec', 'spec-check', 'implement1', 'review1', 'fix2', 'review2', 'accept', 'done']);
+  assert.deepEqual([ph.reportRound, ph.reviewRound, ph.reviewHandoffs, ph.specCheck], [2, 2, 2, true]);
+  assert.deepEqual(Object.values(ph.rounds).map((/** @type {any} */ r) => r.verdict), ['нужны правки', 'можно коммитить']);
+  assert.ok(['orchestrator', 'implementer', 'reviewer'].every((r) => ph.roles[r]?.weighted > 0 && ph.roles[r]?.ms > 0));
+  // 3 subagent replies, each written twice: counted once, on the reviewer's subagents line.
+  assert.equal(p.state.agents.reviewer.subagents.tokens.total, 3 * 12 + (550 + 700 + 850) + 9000 * 6 + 3 * 2500);
+  assert.equal(events.filter((e) => e.type === 'tokens' && e.sub).length, 3);
+  for (const r of ['orchestrator', 'implementer', 'reviewer']) {
+    assert.ok(p.state.agents[r].tokens.total > 0);
+    assert.ok(p.state.agents[r].turns.count > 0);
+  }
+  // Bash writes found by file change, with the right role.
+  const bashWrites = events.filter((e) => e.type === 'note_write' && e.via === 'Bash').map((e) => `${e.role}:${e.file}`);
+  assert.ok(bashWrites.includes('implementer:report.md'));
+  assert.ok(bashWrites.includes('reviewer:review.md'));
+  assert.ok(bashWrites.includes('orchestrator:spec.md'));
+
+  // Restart: the same state from events.jsonl alone.
+  const p2 = new Pipeline({ config: cfg, store: new Store(dir) });
+  p2.restore(new Store(dir).readAll());
+  assert.deepEqual(p2.state, p.state);
+});

@@ -1,0 +1,18 @@
+{
+  "permissions": {
+    "allow": ["Bash(npm test:*)", "Read(./src/**)"],
+    "deny": []
+  },
+  "hooks": {
+    "SessionStart": [
+      { "hooks": [ { "type": "command", "command": "echo project-context" } ] }
+    ],
+    "UserPromptSubmit": [
+      { "hooks": [ { "type": "command", "command": "other-tool notify --event prompt", "timeout": 10 } ] }
+    ],
+    "PreToolUse": [
+      { "matcher": "Bash", "hooks": [ { "type": "command", "command": "other-tool guard" } ] }
+    ]
+  },
+  "env": { "EXAMPLE_FLAG": "1" }
+}
