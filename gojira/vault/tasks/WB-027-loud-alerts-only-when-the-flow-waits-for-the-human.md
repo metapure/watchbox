@@ -4,7 +4,7 @@ aliases:
   - WB-027
 title: Loud alerts only when the flow waits for the human
 type: story
-status: review
+status: done
 domain: WB
 assignee: ''
 sprint: ''
@@ -13,7 +13,7 @@ points: 0
 blocked_by: []
 tags:
   - domain/WB
-  - status/review
+  - status/done
   - type/story
 created: '2026-12-13'
 updated: '2026-12-13'
@@ -73,3 +73,5 @@ Left out: a sound per reason, a second sound for quiet alerts, which reasons not
 
 Verified by nobody: the real sound and silence on screen through live hooks; the leftovers above.
 
+
+Closed by the human on 2026-12-13 after a restart of the live server; what was heard was not reported.
