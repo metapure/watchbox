@@ -49,9 +49,9 @@ own `tool_start` / `tool_end` / `tokens` keep arriving with `sub.id`; the longes
 
 | # | Step | One line | QA | State |
 |---|---|---|---|---|
-| 01 | `01-spec-bg-subagent` | SPEC 6.1, new 6.1.1, 6.2, 6.3, 9 (M6), 10 q8: the "waiting for a subagent" state and its acceptance criteria. Docs only. | no | committed ee1b8dd |
-| 02 | `02-reducer` | `src/state.js`: turn end with running subagents keeps the role busy; ends on last stop, session end or silence. Tests. Spec check: yes (state machine). | no | committed bd0fdc7 |
-| 03 | `03-ui-demo` | Node, chip and timeline show the wait; demo gets a background subagent that outlives its turn; demo test. Spec check: yes (wait tracker). | yes | committed 5b01c93 |
+| 01 | `01-spec-bg-subagent` | SPEC 6.1, new 6.1.1, 6.2, 6.3, 9 (M6), 10 q8: the "waiting for a subagent" state and its acceptance criteria. Docs only. | no | committed 427e4f5 |
+| 02 | `02-reducer` | `src/state.js`: turn end with running subagents keeps the role busy; ends on last stop, session end or silence. Tests. Spec check: yes (state machine). | no | committed b47bf8a |
+| 03 | `03-ui-demo` | Node, chip and timeline show the wait; demo gets a background subagent that outlives its turn; demo test. Spec check: yes (wait tracker). | yes | committed 6b6cb74 |
 
 ## Decisions
 
@@ -97,7 +97,7 @@ All three steps are committed. Nothing is in flight. What a later task should kn
 
 ## Outcome
 
-Built (M6, SPEC 6.1.1), commits `ee1b8dd`, `bd0fdc7`, `5b01c93`:
+Built (M6, SPEC 6.1.1), commits `427e4f5`, `b47bf8a`, `6b6cb74`:
 
 - SPEC: status `subwait`, section 6.1.1, M6 criteria.
 - Reducer: running subagents with their last sign of life, `turnEndTs`, the stored start of the wait

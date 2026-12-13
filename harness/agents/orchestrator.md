@@ -105,7 +105,7 @@ Project rules and facts that shape the work. Short.
 ## Steps
 | # | Step | One line | QA | State |
 |---|---|---|---|---|
-| 01 | `01-spec-m5` | SPEC 6.3 rewritten, new M5 criteria. Docs only. | no | committed 355d2f1 |
+| 01 | `01-spec-m5` | SPEC 6.3 rewritten, new M5 criteria. Docs only. | no | committed f99eb36 |
 | 02 | `02-view-model` | DOM-free view model with tests. | no | in work |
 | 03 | `03-zoom-gestures` | Wheel zoom, drag select, double click. | yes | planned |
 

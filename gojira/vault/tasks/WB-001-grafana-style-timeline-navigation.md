@@ -46,23 +46,23 @@ The token chart shares the axis and follows.
 
 | # | Step | One line | QA | State |
 |---|---|---|---|---|
-| 01 | `01-spec-m5` | SPEC 6.3.1 navigation contract and M5 acceptance criteria. Docs only. | no | committed 355d2f1 |
-| 02 | `02-view-model` | DOM-free `public/tlview.js` window model with tests; `timeline.js` moved onto it. | no | committed a53362e |
-| 03 | `03-zoom-gestures` | Wheel zoom at the cursor, drag selects a range, double click zooms out, on both SVGs. | yes | committed d562af4 |
-| 04 | `04-keyboard` | Focusable timeline; arrows pan, +/- zoom, Home = all, End = now. | yes | committed 05ac21f |
-| 05 | `05-range-picker` | Picker in `.tl-bar`: quick windows and absolute from/to. | yes | committed 99d3594 |
+| 01 | `01-spec-m5` | SPEC 6.3.1 navigation contract and M5 acceptance criteria. Docs only. | no | committed f99eb36 |
+| 02 | `02-view-model` | DOM-free `public/tlview.js` window model with tests; `timeline.js` moved onto it. | no | committed a3da1be |
+| 03 | `03-zoom-gestures` | Wheel zoom at the cursor, drag selects a range, double click zooms out, on both SVGs. | yes | committed 448ee9e |
+| 04 | `04-keyboard` | Focusable timeline; arrows pan, +/- zoom, Home = all, End = now. | yes | committed 151e90c |
+| 05 | `05-range-picker` | Picker in `.tl-bar`: quick windows and absolute from/to. | yes | committed 70bb1a0 |
 | 06 | `06-minimap` | Strip of the whole run: activity per role, a frame to drag and resize, click to jump. | yes | planned |
 | 07 | `07-url-range` | `?from=&to=` in the URL, restored on load; README line. Spec check: yes (public URL format). | yes | planned |
 
 Deferred by the human on 2026-12-13 after step 05, in favour of the koji work (WB-E001). Base commit for step 06:
-`99d3594`. Nothing is in flight: no open spec, no uncommitted code.
+`70bb1a0`. Nothing is in flight: no open spec, no uncommitted code.
 
 ## Decisions
 
 - View math in its own DOM-free file, tested with `node --test`; rendering stays in `timeline.js`.
 - Token bucket by span: smallest of 1 s, 2 s, 10 s, 30 s, 1, 2, 5, 10, 15, 30 min, 1, 2, 6 h with at most 60
   columns. Gives today's 10 s for 5 min, 30 s for 30 min, 2 min for 2 h ("all" goes from ~90 to 60 columns).
-- Human, 2026-12-12: baseline commit `0979bd5` made by the orchestrator on the human's word (`.DS_Store` and
+- Human, 2026-12-12: baseline commit `629a3e7` made by the orchestrator on the human's word (`.DS_Store` and
   `.claude/` left untracked). No branch was named: work stays on `main`, nothing is pushed.
 - Human, 2026-12-12: gestures A (Grafana): drag = select range, wheel = zoom at cursor, Shift+wheel or horizontal
   wheel = pan; arrows and the minimap also pan.
