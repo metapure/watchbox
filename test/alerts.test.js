@@ -1,10 +1,11 @@
 // @ts-check
-// Alert rules (SPEC 6.7): which events raise a notification, one per wait, and its text. No process is run here.
+// Alert rules (SPEC 6.7): which events raise a notification, one per wait, and its text; the osascript call and its
+// wiring into serve. No real process runs: every test injects the process launcher.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { createAlerts } from '../src/alerts.js';
+import { attachAlerts, createAlerts, notify } from '../src/alerts.js';
 import { loadConfig } from '../src/config.js';
 import { Pipeline } from '../src/pipeline.js';
 import { SUB_SILENCE_MS } from '../src/state.js';
@@ -316,4 +317,175 @@ test('the default config turns all three reasons on', () => {
   const cfg = loadConfig({ dataDir: tmpDir() });
   assert.equal(cfg.alerts.enabled, true);
   assert.deepEqual(cfg.alerts.on, ['input', 'turnEnd', 'idle']);
+});
+
+/** A process launcher that records its calls instead of running osascript. */
+function fakeRun(/** @type {(cb: Function) => void} */ behave = (cb) => cb(null, '', '')) {
+  /** @type {{ file: string, args: string[], opts: any }[]} */
+  const calls = [];
+  const run = /** @type {any} */ ((/** @type {string} */ file, /** @type {string[]} */ args, /** @type {any} */ opts, /** @type {Function} */ cb) => {
+    calls.push({ file, args, opts });
+    behave(cb);
+  });
+  return { calls, run };
+}
+
+/** A temp project with a notes root, and a hook sender for one session of it. */
+function project(/** @type {Pipeline} */ p, name = 'acme-shop', session = 'sess0001-a') {
+  const root = path.join(tmpDir(), name);
+  fs.mkdirSync(path.join(root, '.claude', 'notes'), { recursive: true });
+  const base = { session_id: session, cwd: root, agent_type: 'implementer' };
+  return { root, hook: (/** @type {string} */ hook, /** @type {any} */ o = {}) => p.hook({ ...base, hook_event_name: hook, ...o }) };
+}
+
+const PERMISSION = { tool_name: 'Bash', tool_input: { command: 'npm test' } };
+const PROMPT = { notification_type: 'permission_prompt', message: 'Claude needs your permission' };
+
+test('notify: osascript with a constant script, then --, title and body; 5 s timeout, no shell', () => {
+  const body = '-e do shell script "x"\nimplementer: ждёт разрешения';
+  for (const title of ['watchbox · acme "shop" \\ it\'s', '-e beep "acme"']) {
+    const { calls, run } = fakeRun();
+    notify({ title, body }, run);
+    assert.equal(calls.length, 1);
+    const [{ file, args, opts }] = calls;
+    assert.equal(file, '/usr/bin/osascript');
+    assert.deepEqual(args.slice(-3), ['--', title, body]);
+    const script = ['-e', 'on run argv', '-e', 'display notification (item 2 of argv) with title (item 1 of argv)', '-e', 'end run'];
+    assert.deepEqual(args.slice(0, -3), script);
+    assert.equal(opts.timeout, 5000);
+    assert.ok(!('shell' in opts));
+  }
+});
+
+test('attachAlerts in live serve on macOS: one call per wait, titled with the project folder', () => {
+  const p = new Pipeline({ config: testConfig(), store: memStore() });
+  const { calls, run } = fakeRun();
+  assert.equal(attachAlerts({ pipeline: p, config: testConfig(), events: [], mode: 'live', platform: 'darwin', run }), true);
+  const { hook } = project(p);
+  hook('SessionStart', { source: 'startup' });
+  hook('UserPromptSubmit', { prompt: 'implement endpoint X' });
+  hook('PermissionRequest', PERMISSION);
+  hook('Notification', PROMPT);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].args.at(-2), 'watchbox · acme-shop');
+});
+
+test('attachAlerts: a session started before the server is named after its project folder', () => {
+  const p = new Pipeline({ config: testConfig(), store: memStore() });
+  const { calls, run } = fakeRun();
+  attachAlerts({ pipeline: p, config: testConfig(), events: [], mode: 'live', platform: 'darwin', run });
+  const { root } = project(p, 'old-shop');
+  fs.mkdirSync(path.join(root, 'src'), { recursive: true });
+  p.hook({ session_id: 'sess0009-z', cwd: path.join(root, 'src'), agent_type: 'implementer', hook_event_name: 'PermissionRequest', ...PERMISSION });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].args.at(-2), 'watchbox · old-shop');
+});
+
+test('attachAlerts runs nothing in the demo, in replay, off macOS and when disabled', () => {
+  const variants = [
+    { mode: 'demo', platform: 'darwin', config: testConfig() },
+    { mode: 'replay', platform: 'darwin', config: testConfig() },
+    { mode: 'live', platform: 'linux', config: testConfig() },
+    { mode: 'live', platform: 'darwin', config: { ...testConfig(), alerts: { enabled: false } } },
+  ];
+  for (const v of variants) {
+    const p = new Pipeline({ config: testConfig(), store: memStore() });
+    const { calls, run } = fakeRun();
+    const before = p.listeners.size;
+    assert.equal(attachAlerts({ pipeline: p, events: [], run, ...v }), false, JSON.stringify(v.mode + v.platform));
+    assert.equal(p.listeners.size, before);
+    const { hook } = project(p);
+    hook('SessionStart', { source: 'startup' });
+    hook('PermissionRequest', PERMISSION);
+    hook('Stop', {});
+    assert.equal(calls.length, 0);
+  }
+});
+
+test('attachAlerts: a reason left out of alerts.on runs nothing', () => {
+  const p = new Pipeline({ config: testConfig(), store: memStore() });
+  const { calls, run } = fakeRun();
+  attachAlerts({ pipeline: p, config: { ...testConfig(), alerts: { enabled: true, on: ['input'] } }, events: [], mode: 'live', platform: 'darwin', run });
+  const { hook } = project(p);
+  hook('SessionStart', { source: 'startup' });
+  hook('UserPromptSubmit', { prompt: 'implement endpoint X' });
+  hook('Stop', {});
+  assert.equal(calls.length, 0);
+  hook('UserPromptSubmit', { prompt: 'again' });
+  hook('PermissionRequest', PERMISSION);
+  assert.equal(calls.length, 1);
+});
+
+test('attachAlerts: stored events rebuild the memory without a call; an open wait stays open after the restart', () => {
+  const store = memStore();
+  const p1 = new Pipeline({ config: testConfig(), store });
+  const first = project(p1);
+  first.hook('SessionStart', { source: 'startup' });
+  first.hook('UserPromptSubmit', { prompt: 'implement endpoint X' });
+  first.hook('PermissionRequest', PERMISSION);
+
+  const p2 = new Pipeline({ config: testConfig(), store: memStore() });
+  p2.restore(store.events);
+  const { calls, run } = fakeRun();
+  attachAlerts({ pipeline: p2, config: testConfig(), events: store.events, mode: 'live', platform: 'darwin', run });
+  assert.equal(calls.length, 0);
+  const hook = (/** @type {string} */ name, /** @type {any} */ o = {}) =>
+    p2.hook({ session_id: 'sess0001-a', cwd: first.root, agent_type: 'implementer', hook_event_name: name, ...o });
+  hook('Notification', PROMPT);
+  assert.equal(calls.length, 0);
+  hook('UserPromptSubmit', { prompt: 'go on' });
+  hook('PermissionRequest', PERMISSION);
+  assert.equal(calls.length, 1);
+});
+
+test('attachAlerts: a failing osascript never disturbs the hook, the store or the next listener', () => {
+  const err = (/** @type {any} */ o) => Object.assign(new Error('fail'), o);
+  const behaviours = /** @type {[string, (cb: Function) => void][]} */ ([
+    ['throws', () => { throw new Error('spawn failed'); }],
+    ['ENOENT', (cb) => cb(err({ code: 'ENOENT' }), '', '')],
+    ['exit 1', (cb) => cb(err({ code: 1 }), '', 'execution error')],
+    ['timeout', (cb) => cb(err({ killed: true, signal: 'SIGTERM' }), '', '')],
+  ]);
+  for (const [name, behave] of behaviours) {
+    const store = memStore();
+    const p = new Pipeline({ config: testConfig(), store });
+    const { calls, run } = fakeRun(behave);
+    attachAlerts({ pipeline: p, config: testConfig(), events: [], mode: 'live', platform: 'darwin', run });
+    /** @type {any[]} */
+    const seen = [];
+    p.listeners.add((ev) => seen.push(ev));
+    const { hook } = project(p);
+    hook('SessionStart', { source: 'startup' });
+    assert.doesNotThrow(() => hook('PermissionRequest', PERMISSION), name);
+    assert.equal(calls.length, 1, name);
+    const stored = store.events.find((ev) => ev.type === 'needs_input');
+    assert.ok(stored, name);
+    assert.ok(seen.includes(stored), name);
+  }
+});
+
+test('privacy at the process boundary: no prompt, command, file content, tool output or message text in osascript arguments', () => {
+  const A = 'PRIVACY-A-91c0de';
+  const B = 'PRIVACY-B-4e7f22';
+  const p = new Pipeline({ config: testConfig(), store: memStore() });
+  const { calls, run } = fakeRun();
+  attachAlerts({ pipeline: p, config: testConfig(), events: [], mode: 'live', platform: 'darwin', run });
+  const { root, hook } = project(p);
+  const tool = (/** @type {string} */ name, /** @type {any} */ input, /** @type {string} */ id) => {
+    hook('PreToolUse', { tool_name: name, tool_input: input, tool_use_id: id });
+    hook('PostToolUse', { tool_name: name, tool_input: input, tool_use_id: id, tool_response: { output: A } });
+  };
+  hook('SessionStart', { source: 'startup' });
+  hook('UserPromptSubmit', { prompt: `implement endpoint X ${A}` });
+  tool('Bash', { command: `echo ${A}` }, 't1');
+  tool('Write', { file_path: path.join(root, 'src', 'x.js'), content: A }, 't2');
+  tool('Edit', { file_path: path.join(root, 'src', 'x.js'), old_string: 'a', new_string: A }, 't3');
+  tool('SendMessage', { to: 'reviewer', message: `see ${B}`, summary: 'see' }, 't4');
+  hook('PermissionRequest', { tool_name: 'Bash', tool_input: { command: `rm ${A}` } });
+  hook('Notification', { notification_type: 'permission_prompt', message: `allow rm ${A}?` });
+  hook('Stop', {});
+  hook('UserPromptSubmit', { prompt: `again ${A}` });
+  hook('Stop', {});
+  assert.equal(calls.length, 2);
+  for (const c of calls) for (const a of c.args) assert.ok(!a.includes(A) && !a.includes(B), a);
 });

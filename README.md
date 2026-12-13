@@ -45,6 +45,39 @@ events (SPEC 4): a replay of an old file re-derives them with the current rules.
 (command text is not stored); the `закоммичен` status covers it. When acceptance and the commit status land in one
 write, `accept` is recorded with zero length right before `done`.
 
+## Notifications
+
+`serve` raises a macOS notification when an agent waits for you (SPEC 6.7):
+
+- a permission prompt or a question;
+- a role ends its turn without a message to another role and with no subagent running, or its turn fails;
+- Claude Code's `idle_prompt`.
+
+One notification per wait: a permission request and the notification that follows it give one. Sessions without a
+role notify only for a permission or a question.
+
+Only `serve` in live mode on macOS; nothing in `--demo`, `replay`, or for events read from `events.jsonl` on start.
+
+Config: `"alerts": { "enabled": true, "on": ["input", "turnEnd", "idle"] }`. `"enabled": false` turns them off;
+`on` keeps only some reasons. A user config replaces the `alerts` object whole.
+
+Text: project, role, ticket, step and the kind of wait, for example `watchbox · acme-shop` /
+`implementer: ждёт разрешения · TICKET-123 / 01-endpoint-x`. Nothing from prompts, messages or commands.
+
+Limits:
+
+- a click does not open watchbox (`display notification` cannot do that);
+- macOS attributes them to the app that runs `osascript` (Script Editor), and they appear only if that is allowed in
+  System Settings → Notifications. Observed on this machine (2026-12-13): `osascript` exits 0 with empty stderr, the
+  notification shows in Notification Center with the Script Editor icon, and no permission prompt appeared;
+- a background subagent's permission request notifies beside the session's own wait only if its `PermissionRequest`
+  carries `agent_id` (not verified live);
+- a session that started before the server, in a project without a notes folder, is named after the folder of its
+  first hook, which follows the shell after `cd`;
+- one server, one project: give each project its own `--port` and `--data-dir`. The page header and the tab title
+  show the project of the session that started last; a notification names its own session's project. A log written
+  before M7 names the project after the folder the session started in.
+
 ## Answers to open questions (SPEC 10)
 
 Checked on 2026-12-05 with Claude Code hooks docs (code.claude.com/docs/en/hooks) and a live run of three sessions

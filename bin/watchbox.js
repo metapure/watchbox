@@ -2,6 +2,7 @@
 // @ts-check
 import fs from 'node:fs';
 import path from 'node:path';
+import { attachAlerts } from '../src/alerts.js';
 import { loadConfig } from '../src/config.js';
 import { Demo } from '../src/demo.js';
 import { install, uninstall } from '../src/install.js';
@@ -74,10 +75,14 @@ async function main() {
   const clock = demo ? () => origin + (Date.now() - origin) * speed : Date.now;
   const store = new Store(dataDir);
   const pipeline = new Pipeline({ config: cfg, store, clock, speed });
-  pipeline.restore(store.readAll());
+  const events = store.readAll();
+  pipeline.restore(events);
   pipeline.start();
 
   const meta = { mode: demo ? 'demo' : 'live', speed, clockOrigin: origin };
+  if (attachAlerts({ pipeline, config: cfg, events, mode: meta.mode })) {
+    console.log('watchbox: macOS notifications on (alerts in the config)');
+  }
   // Debug only: raw payloads contain code and prompts, so they go to a separate 0600 file, never to events.jsonl.
   const rawFile = flags['debug-raw'] === true ? path.join(dataDir, `raw-${origin}.jsonl`) : undefined;
   if (rawFile) console.log(`watchbox: raw payloads -> ${rawFile}`);

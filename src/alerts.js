@@ -1,6 +1,9 @@
 // @ts-check
 // When an agent waits for the human, decide whether to raise a macOS notification and with what text (SPEC 6.7).
-// Pure rules over the event stream: no process runs here, so restore and tests drive it the same way.
+// The rules are pure over the event stream, so restore and tests drive them the same way; only notify() runs a
+// process.
+import { execFile } from 'node:child_process';
+import path from 'node:path';
 import S from '../public/strings.js';
 import { agentKey, SUB_SILENCE_MS } from './state.js';
 
@@ -120,4 +123,49 @@ function text(ev, reason, state, project) {
     : reason === 'turnEnd' ? S.alerts.what[ev.failed ? 'failed' : 'turnEnd'] : S.alerts.what.idle;
   const where = ev.ticket ? ` · ${ev.ticket}${ev.step ? ` / ${ev.step}` : ''}` : '';
   return { title: p ? S.titleProject(p) : S.title, body: `${who}: ${what}${where}`, reason, session: ev.session };
+}
+
+// The script is a constant: title and body arrive as argv, so quotes in a folder or session name never become code.
+const SCRIPT = [
+  '-e', 'on run argv',
+  '-e', 'display notification (item 2 of argv) with title (item 1 of argv)',
+  '-e', 'end run',
+];
+
+/**
+ * Fire and forget: a missing binary, a non-zero exit or a timeout must never reach hook handling (SPEC 6.7).
+ * @param {{ title: string, body: string }} alert
+ * @param {typeof import('node:child_process').execFile} [run]
+ */
+export function notify(alert, run = execFile) {
+  try {
+    // '--' ends option parsing: a title or body starting with "-" is never read as an option, whatever the UI strings.
+    run('/usr/bin/osascript', [...SCRIPT, '--', alert.title, alert.body], { timeout: 5000 }, () => {});
+  } catch {
+    // A synchronous spawn failure is swallowed like an asynchronous one.
+  }
+}
+
+/**
+ * Notifications only in live serve on macOS: the demo, a replay and events read on start raise none (SPEC 6.7).
+ * @param {{ pipeline: import('./pipeline.js').Pipeline, config: any, events: any[], mode: string,
+ *   platform?: string, run?: typeof import('node:child_process').execFile }} opts
+ * @returns {boolean} whether notifications are on
+ */
+export function attachAlerts({ pipeline, config, events, mode, platform = process.platform, run }) {
+  if (mode !== 'live' || platform !== 'darwin' || config.alerts?.enabled === false) return false;
+  const alerts = createAlerts(config.alerts);
+  for (const ev of events) alerts.feed(ev);
+  pipeline.listeners.add((ev) => {
+    // Pipeline.emit runs listeners in a bare loop: a throw here would cut SSE and the rest of the hook.
+    try {
+      // A session whose SessionStart the server never saw still has its project root from any hook's cwd.
+      const fallback = path.basename(pipeline.sessions.get(ev.session)?.cwd ?? '') || undefined;
+      const alert = alerts.feed(ev, pipeline.state, fallback);
+      if (alert) notify(alert, run);
+    } catch {
+      // Notifications are best effort.
+    }
+  });
+  return true;
 }

@@ -52,8 +52,8 @@ Potential feature, not planned: recorded on 2026-12-12 so the idea is not lost. 
 |---|---|---|---|---|
 | 01 | `01-spec-m7` | SPEC 2.6, 3.1, 6.1 (project name), new 6.7, 8, M7 criteria; module list in CLAUDE.md. Docs only. | no | committed 446cd09 |
 | 02 | `02-project-name` | Project name in the page header and the tab title, live, demo and replay. | yes | committed f7495a9 |
-| 03 | `03-alert-rules` | `src/alerts.js`: which events start and end a wait, one alert per wait; `alerts` config; tests. No process spawn. | no | accepted |
-| 04 | `04-osascript-wiring` | Notifier through `osascript` with the project name in the title, wired into `serve` in live mode; tests with an injected runner; README. | no | planned |
+| 03 | `03-alert-rules` | `src/alerts.js`: which events start and end a wait, one alert per wait; `alerts` config; tests. No process spawn. | no | committed 5a7683c |
+| 04 | `04-osascript-wiring` | Notifier through `osascript` with the project name in the title, wired into `serve` in live mode; tests with an injected runner; README. | no | accepted |
 
 ## Decisions
 
@@ -103,5 +103,6 @@ Potential feature, not planned: recorded on 2026-12-12 so the idea is not lost. 
   `feed(ev, pipeline.state, <name of the session's cwd from pipeline.sessions>)`. README: `alerts` config, the
   one-project-per-server rule, old logs naming the project after the session's start folder.
 - Sessions without a role alert on permission and question only, never on turn end or idle.
-- Nobody but the human can confirm that a real notification appears: the last step ends with that manual check.
+- 2026-12-13, seen by the human: the test notification appears in Notification Center with the Script Editor
+  icon, title `watchbox · demo`, body with role, wait, ticket and step. Not yet seen: one raised by real hooks.
 
