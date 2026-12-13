@@ -6,6 +6,7 @@
 #   harness [--qa] [--print]   start watchbox, install hooks, open the sessions (Warp tabs)
 #   harness run <role>         start one session in this terminal (orchestrator|implementer|reviewer|qa)
 #   harness status             port, data dir, whether the server is up
+#   harness restart            restart this project's watchbox server (sessions and hooks stay)
 #   harness stop               stop this project's watchbox server (hooks stay; they fail silently)
 #   harness uninstall          remove watchbox hooks from this project
 
@@ -68,10 +69,10 @@ cmd=up; qa=0; print_only=0
 while (( $# )); do
   case $1 in
     run) shift; run_role "${1:?role}" ;;
-    status|stop|uninstall) cmd=$1 ;;
+    status|stop|restart|uninstall) cmd=$1 ;;
     --qa) qa=1 ;;
     --print) print_only=1 ;;
-    -h|--help) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "unknown argument: $1" ;;
   esac
   shift
@@ -89,6 +90,15 @@ case $cmd in
   stop)
     [[ -f $data/pid ]] && kill "$(cat $data/pid)" 2>/dev/null && print "stopped watchbox for $proj" || print "no server started by harness for $proj"
     rm -f "$data/pid"; exit 0 ;;
+  restart)
+    port=$(pick_port)
+    [[ -f $data/pid ]] && { kill "$(cat $data/pid)" 2>/dev/null || true; }
+    rm -f "$data/pid"
+    # The old server needs a moment to release the port; starting before that would see it up and skip the start.
+    for i in {1..25}; do listening $port || break; sleep 0.2; done
+    listening $port && die "port $port is still in use; not started by harness?"
+    # Fall through to the start block below; print_only stops it before the Warp part, so no sessions open.
+    print_only=1 ;;
   uninstall)
     node "$WB" uninstall "$root"; exit 0 ;;
 esac

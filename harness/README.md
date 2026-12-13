@@ -13,7 +13,7 @@ Then, inside any project:
 ```
 harness [--qa] [--print]   # start a watchbox for the project, install its hooks, open one session per role
 harness run <role>         # one session in this terminal: orchestrator | implementer | reviewer | qa
-harness status | stop | uninstall
+harness status | stop | restart | uninstall
 ```
 
 Needs zsh, the `claude` CLI and Node.js 22+. Tabs open by themselves in Warp; elsewhere `harness` prints the
