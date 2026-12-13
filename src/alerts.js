@@ -125,22 +125,31 @@ function text(ev, reason, state, project) {
   return { title: p ? S.titleProject(p) : S.title, body: `${who}: ${what}${where}`, reason, session: ev.session };
 }
 
-// The script is a constant: title and body arrive as argv, so quotes in a folder or session name never become code.
+// The scripts are constants: title, body and sound name arrive as argv, so quotes in a folder or session name, or in
+// a configured sound name, never become code. No sound keeps the script without `sound name`.
 const SCRIPT = [
   '-e', 'on run argv',
   '-e', 'display notification (item 2 of argv) with title (item 1 of argv)',
   '-e', 'end run',
 ];
+const SOUND_SCRIPT = [
+  '-e', 'on run argv',
+  '-e', 'display notification (item 2 of argv) with title (item 1 of argv) sound name (item 3 of argv)',
+  '-e', 'end run',
+];
+const DEFAULT_SOUND = 'Glass';
 
 /**
  * Fire and forget: a missing binary, a non-zero exit or a timeout must never reach hook handling (SPEC 6.7).
  * @param {{ title: string, body: string }} alert
  * @param {typeof import('node:child_process').execFile} [run]
+ * @param {string} [sound] macOS system sound name; empty means silent
  */
-export function notify(alert, run = execFile) {
+export function notify(alert, run = execFile, sound = '') {
   try {
     // '--' ends option parsing: a title or body starting with "-" is never read as an option, whatever the UI strings.
-    run('/usr/bin/osascript', [...SCRIPT, '--', alert.title, alert.body], { timeout: 5000 }, () => {});
+    const args = sound ? [...SOUND_SCRIPT, '--', alert.title, alert.body, sound] : [...SCRIPT, '--', alert.title, alert.body];
+    run('/usr/bin/osascript', args, { timeout: 5000 }, () => {});
   } catch {
     // A synchronous spawn failure is swallowed like an asynchronous one.
   }
@@ -155,6 +164,9 @@ export function notify(alert, run = execFile) {
 export function attachAlerts({ pipeline, config, events, mode, platform = process.platform, run }) {
   if (mode !== 'live' || platform !== 'darwin' || config.alerts?.enabled === false) return false;
   const alerts = createAlerts(config.alerts);
+  // A user config replaces `alerts` whole: one without `sound` still gets the default; "" or false means silent.
+  const raw = config.alerts?.sound;
+  const sound = raw === undefined ? DEFAULT_SOUND : typeof raw === 'string' ? raw : '';
   for (const ev of events) alerts.feed(ev);
   pipeline.listeners.add((ev) => {
     // Pipeline.emit runs listeners in a bare loop: a throw here would cut SSE and the rest of the hook.
@@ -162,7 +174,7 @@ export function attachAlerts({ pipeline, config, events, mode, platform = proces
       // A session whose SessionStart the server never saw still has its project root from any hook's cwd.
       const fallback = path.basename(pipeline.sessions.get(ev.session)?.cwd ?? '') || undefined;
       const alert = alerts.feed(ev, pipeline.state, fallback);
-      if (alert) notify(alert, run);
+      if (alert) notify(alert, run, sound);
     } catch {
       // Notifications are best effort.
     }

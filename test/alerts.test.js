@@ -317,6 +317,7 @@ test('the default config turns all three reasons on', () => {
   const cfg = loadConfig({ dataDir: tmpDir() });
   assert.equal(cfg.alerts.enabled, true);
   assert.deepEqual(cfg.alerts.on, ['input', 'turnEnd', 'idle']);
+  assert.equal(cfg.alerts.sound, 'Glass');
 });
 
 /** A process launcher that records its calls instead of running osascript. */
@@ -357,6 +358,48 @@ test('notify: osascript with a constant script, then --, title and body; 5 s tim
   }
 });
 
+test('notify with a sound: the sound script is a constant, the name arrives as the last argument unchanged', () => {
+  const title = 'watchbox · acme-shop';
+  const body = 'implementer: ждёт разрешения';
+  const script = ['-e', 'on run argv', '-e', 'display notification (item 2 of argv) with title (item 1 of argv) sound name (item 3 of argv)', '-e', 'end run'];
+  for (const sound of ['Glass', 'Gl"ass']) {
+    const { calls, run } = fakeRun();
+    notify({ title, body }, run, sound);
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0].args.slice(0, -4), script);
+    assert.deepEqual(calls[0].args.slice(-4), ['--', title, body, sound]);
+  }
+});
+
+test('attachAlerts: alerts.sound picks the sound; no key gives Glass; "" or false is silent', () => {
+  const silent = ['-e', 'on run argv', '-e', 'display notification (item 2 of argv) with title (item 1 of argv)', '-e', 'end run'];
+  const variants = [
+    { alerts: { enabled: true, sound: 'Ping' }, last: 'Ping' },
+    { alerts: { enabled: true }, last: 'Glass' },
+    { alerts: { enabled: true, sound: '' }, last: null },
+    { alerts: { enabled: true, sound: false }, last: null },
+  ];
+  for (const v of variants) {
+    const config = { ...testConfig(), alerts: v.alerts };
+    const p = new Pipeline({ config, store: memStore() });
+    const { calls, run } = fakeRun();
+    attachAlerts({ pipeline: p, config, events: [], mode: 'live', platform: 'darwin', run });
+    const { hook } = project(p);
+    hook('SessionStart', { source: 'startup' });
+    hook('PermissionRequest', PERMISSION);
+    assert.equal(calls.length, 1, JSON.stringify(v.alerts));
+    const { args } = calls[0];
+    if (v.last) {
+      assert.equal(args.at(-1), v.last);
+      assert.ok(args.slice(0, -4).includes('display notification (item 2 of argv) with title (item 1 of argv) sound name (item 3 of argv)'));
+      assert.equal(args.at(-4), '--');
+    } else {
+      assert.deepEqual(args.slice(0, -3), silent, JSON.stringify(v.alerts));
+      assert.equal(args.at(-3), '--');
+    }
+  }
+});
+
 test('attachAlerts in live serve on macOS: one call per wait, titled with the project folder', () => {
   const p = new Pipeline({ config: testConfig(), store: memStore() });
   const { calls, run } = fakeRun();
@@ -367,7 +410,7 @@ test('attachAlerts in live serve on macOS: one call per wait, titled with the pr
   hook('PermissionRequest', PERMISSION);
   hook('Notification', PROMPT);
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].args.at(-2), 'watchbox · acme-shop');
+  assert.equal(calls[0].args.at(-3), 'watchbox · acme-shop');
 });
 
 test('attachAlerts: a session started before the server is named after its project folder', () => {
@@ -378,7 +421,7 @@ test('attachAlerts: a session started before the server is named after its proje
   fs.mkdirSync(path.join(root, 'src'), { recursive: true });
   p.hook({ session_id: 'sess0009-z', cwd: path.join(root, 'src'), agent_type: 'implementer', hook_event_name: 'PermissionRequest', ...PERMISSION });
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].args.at(-2), 'watchbox · old-shop');
+  assert.equal(calls[0].args.at(-3), 'watchbox · old-shop');
 });
 
 test('attachAlerts runs nothing in the demo, in replay, off macOS and when disabled', () => {

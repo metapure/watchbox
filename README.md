@@ -58,8 +58,9 @@ role notify only for a permission or a question.
 
 Only `serve` in live mode on macOS; nothing in `--demo`, `replay`, or for events read from `events.jsonl` on start.
 
-Config: `"alerts": { "enabled": true, "on": ["input", "turnEnd", "idle"] }`. `"enabled": false` turns them off;
-`on` keeps only some reasons. A user config replaces the `alerts` object whole.
+Config: `"alerts": { "enabled": true, "on": ["input", "turnEnd", "idle"], "sound": "Glass" }`. `"enabled": false`
+turns them off; `on` keeps only some reasons. `sound` names a macOS system sound; `""` makes notifications silent.
+A user config replaces the `alerts` object whole.
 
 Text: project, role, ticket, step and the kind of wait, for example `watchbox · acme-shop` /
 `implementer: ждёт разрешения · TICKET-123 / 01-endpoint-x`. Nothing from prompts, messages or commands.

@@ -4,7 +4,7 @@
   "snippetChars": 300,
   "storeBashCommand": false,
   "storePromptSnippet": false,
-  "alerts": { "enabled": true, "on": ["input", "turnEnd", "idle"] },
+  "alerts": { "enabled": true, "on": ["input", "turnEnd", "idle"], "sound": "Glass" },
   "notesRoot": ".claude/notes",
   "ticketFromPath": "^(?<ticket>[^/]+)/",
   "stepFromPath": "^[^/]+/steps/(?<step>[^/]+)/",
