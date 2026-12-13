@@ -23,8 +23,9 @@ before any work, and quote its section numbers in plans and reports.
 ## Stack and rules
 
 - Node.js 22+, ESM, plain JavaScript with JSDoc and `// @ts-check`. No build step.
-- Zero runtime dependencies: `node:http`, `node:fs`, `node:path`, `node:crypto`, `node:test`. Adding any npm package
-  needs the user's approval first. No CDN, no frontend framework, no bundler.
+- Zero runtime dependencies: `node:http`, `node:fs`, `node:path`, `node:crypto`, `node:os`, `node:url`,
+  `node:child_process` (`osascript` only, SPEC 6.7), `node:test`. Adding any npm package needs the user's approval
+  first. No CDN, no frontend framework, no bundler.
 - One command runs everything: `node bin/watchbox.js` (`serve`, `serve --demo`, `install`, `uninstall`, `replay`).
 - The reducer (`src/state.js`) is shared by server and browser: keep it free of Node-only imports.
 - No database. State is rebuilt from `events.jsonl` on start.
@@ -40,6 +41,7 @@ src/notes.js           notes paths, routes, markers, write/read by file stat dif
 src/handoffs.js        message and file handoff pairing
 src/transcripts.js     incremental JSONL tailer, usage dedupe by message.id
 src/store.js           events.jsonl append, rotation, replay
+src/alerts.js          macOS notifications when an agent waits for the human (SPEC 6.7)
 src/state.js           reducer, shared with the browser
 src/install.js         install / uninstall into <project>/.claude/settings.local.json
 src/demo.js            demo scenario: raw hook payloads + synthetic transcripts through the same pipeline
