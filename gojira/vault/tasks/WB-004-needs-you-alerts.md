@@ -4,7 +4,7 @@ aliases:
   - WB-004
 title: '"Needs you" alerts'
 type: story
-status: in-progress
+status: review
 domain: WB
 assignee: ''
 sprint: ''
@@ -13,7 +13,7 @@ points: 0
 blocked_by: []
 tags:
   - domain/WB
-  - status/in-progress
+  - status/review
   - type/story
 created: '2026-12-12'
 updated: '2026-12-13'
@@ -53,7 +53,7 @@ Potential feature, not planned: recorded on 2026-12-12 so the idea is not lost. 
 | 01 | `01-spec-m7` | SPEC 2.6, 3.1, 6.1 (project name), new 6.7, 8, M7 criteria; module list in CLAUDE.md. Docs only. | no | committed 446cd09 |
 | 02 | `02-project-name` | Project name in the page header and the tab title, live, demo and replay. | yes | committed f7495a9 |
 | 03 | `03-alert-rules` | `src/alerts.js`: which events start and end a wait, one alert per wait; `alerts` config; tests. No process spawn. | no | committed 5a7683c |
-| 04 | `04-osascript-wiring` | Notifier through `osascript` with the project name in the title, wired into `serve` in live mode; tests with an injected runner; README. | no | accepted |
+| 04 | `04-osascript-wiring` | Notifier through `osascript` with the project name in the title, wired into `serve` in live mode; tests with an injected runner; README. | no | committed ef6ba18 |
 
 ## Decisions
 
@@ -73,36 +73,38 @@ Potential feature, not planned: recorded on 2026-12-12 so the idea is not lost. 
 
 ## To continue
 
-- Seams: `Pipeline.listeners` (`src/pipeline.js`) already feeds SSE in `src/server.js`; alerts subscribe the
-  same way. `restore()` does not call listeners, so a restart raises nothing. Wiring goes in `bin/watchbox.js`
-  next to `createServer`, under `meta.mode === 'live'`.
-- Waits are per opener (the session, or each subagent), several per session. An attributed reason
-  (`PermissionRequest`, `AskUserQuestion`, anything with `sub`, `turn_end`) is silent only while its own opener's
-  wait is open; an unattributed one (a `Notification` without `sub`, `idle_prompt` included) while any wait of
-  the session is open. Closed by `turn_start` (all), the opener's next `tool_start`, the session's `turn_end`
-  (its own), a subagent's stop (its own). Not by `tool_end`, not by `input_resolved`: `pendingInput` in
-  `src/normalize.js` is one flag per session, cleared by any subagent's `PreToolUse`, not restored on start.
-- Not verified live: whether `Notification` and `PermissionRequest` of a subagent carry `agent_id`; whether
+Nothing is in flight. Leftovers, none of them part of this task:
+
+- Not verified live: whether `PermissionRequest` and `Notification` of a subagent carry `agent_id`, and whether
   `idle_prompt` fires while a background subagent runs. If a subagent's `PermissionRequest` has no `agent_id`,
   its prompt is lost while the parent session's idle wait is open. One raw payload dump (`serve --debug-raw`) of
-  a background subagent asking permission settles it.
-- Known and not fixed: a subagent's wait whose `SubagentStop` is lost also mutes the session's unattributed
-  notifications (`idle_prompt` included) until the next `turn_start`.
-- Leftover, not in this task: `Pipeline.restore` does not rebuild `turnStartTs` and `pendingInput`. After a
-  restart mid-turn a queued message loses `continued` (turn timing on the page; a possible false turn-end
-  alert), and the page's "needs input" state is not cleared by the answer.
-- The alert module counts a session's running subagents itself (plain and pool, 10 min silence rule) and rebuilds
-  its memory from `events.jsonl` on start without firing. `Pipeline.poolRunning` and a pool role's `active` are
-  global and never expire: do not use them.
-- A `turn_start` with `continued: true` neither starts a turn nor closes a wait.
-- Project name source: `session_start` carries `cwd`; `Pipeline.projectRoot()` walks up to the directory that
-  holds `notesRoot`, and the reducer has no `node:path` or `node:fs`. The name must also be known after a
-  restart (rebuilt from `events.jsonl`) and when the server starts before any session. The page title is set in
-  `public/app.js` (`document.title = S.title`), the header is `#title` in `public/index.html`.
-- Step 04 wiring: restore feeds `createAlerts().feed(ev)` for every stored event; the live listener calls
-  `feed(ev, pipeline.state, <name of the session's cwd from pipeline.sessions>)`. README: `alerts` config, the
-  one-project-per-server rule, old logs naming the project after the session's start folder.
-- Sessions without a role alert on permission and question only, never on turn end or idle.
-- 2026-12-13, seen by the human: the test notification appears in Notification Center with the Script Editor
-  icon, title `watchbox · demo`, body with role, wait, ticket and step. Not yet seen: one raised by real hooks.
+  a background subagent asking permission settles it; then drop the **[не проверено]** mark in SPEC 6.7 or change
+  the rule.
+- A subagent's wait whose `SubagentStop` is lost also mutes the session's unattributed notifications
+  (`idle_prompt` included) until the next `turn_start`. Known, not fixed.
+- `Pipeline.restore` does not rebuild `turnStartTs` and `pendingInput`. After a restart mid-turn a queued message
+  loses `continued` (turn timing on the page; a possible false turn-end alert), and the page's "needs input"
+  state is not cleared by the answer. Older than this task.
+- The page header shows a project only after a `session_start` reaches the server; a notification falls back to
+  the folder of the session's `cwd`.
+- The `security-review` skill cannot start in this repo: it needs `origin/HEAD`.
 
+## Outcome
+
+Built, as milestone M7 (SPEC 6, 6.7, 2.6, 8):
+
+- Project name in the page header («watchbox · <проект>») and the tab title («<проект> · watchbox»), from
+  `session_start` events, the same live, in the demo and in `replay`.
+- macOS notifications from the server in live `serve`: a permission prompt or a question; a role ending its turn
+  without a message to another role, or with an error; Claude Code's `idle_prompt`. One notification per wait,
+  waits kept per opener (the session or a subagent). Text: project, role, ticket, step, kind of wait.
+- `src/alerts.js` (rules, `osascript` notifier, wiring), `alerts` in `watchbox.config.json`, README section
+  «Notifications». 127 tests.
+
+Left out: the two-fix-round trigger from the description; a click that opens watchbox; any platform but macOS.
+
+Seen by the human: the header with a long name in the demo; one test notification in Notification Center with the
+Script Editor icon.
+
+Verified by nobody: a notification raised by real hooks through a live server; `replay` and live mode of the
+header in a browser; the live facts listed under "To continue".
