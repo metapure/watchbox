@@ -118,6 +118,10 @@ Lessons from steps 02-05 that apply to the remaining steps:
 - README: one short paragraph on the URL format.
 - QA: reload keeps the window; the URL opened in a new tab gives the same window; bad params give the default.
 
+Carried over from WB-002 (2026-12-13): the `subwait` state (SPEC 6.1.1, a role waiting for a background subagent) is
+drawn on the timeline but not planned for the minimap, and SPEC 6.3.1 does not mention it. Decide in the step 06
+spec whether the minimap shows the wait.
+
 ### After step 07
 
 - Report to the human against each M5 criterion in `SPEC.md` section 9 (done / not done / how checked).
