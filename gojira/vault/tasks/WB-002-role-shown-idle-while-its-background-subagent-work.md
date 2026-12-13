@@ -4,7 +4,7 @@ aliases:
   - WB-002
 title: Role shown idle while its background subagent works
 type: bug
-status: in-progress
+status: review
 domain: WB
 assignee: ''
 sprint: ''
@@ -13,10 +13,10 @@ points: 0
 blocked_by: []
 tags:
   - domain/WB
-  - status/in-progress
+  - status/review
   - type/bug
 created: '2026-12-12'
-updated: '2026-12-12'
+updated: '2026-12-13'
 ---
 
 ## Goal
@@ -51,7 +51,7 @@ own `tool_start` / `tool_end` / `tokens` keep arriving with `sub.id`; the longes
 |---|---|---|---|---|
 | 01 | `01-spec-bg-subagent` | SPEC 6.1, new 6.1.1, 6.2, 6.3, 9 (M6), 10 q8: the "waiting for a subagent" state and its acceptance criteria. Docs only. | no | committed ee1b8dd |
 | 02 | `02-reducer` | `src/state.js`: turn end with running subagents keeps the role busy; ends on last stop, session end or silence. Tests. Spec check: yes (state machine). | no | committed bd0fdc7 |
-| 03 | `03-ui-demo` | Node, chip and timeline show the wait; demo gets a background subagent that outlives its turn; demo test. Spec check: yes (wait tracker). | yes | accepted |
+| 03 | `03-ui-demo` | Node, chip and timeline show the wait; demo gets a background subagent that outlives its turn; demo test. Spec check: yes (wait tracker). | yes | committed 5b01c93 |
 
 ## Decisions
 
@@ -72,7 +72,6 @@ own `tool_start` / `tool_end` / `tokens` keep arriving with `sub.id`; the longes
 - 2026-12-13: the start of the wait is stored by `reduce` (`subWaitTs`), set when the role enters the wait and
   fixed until it ends; SPEC 6.1.1 start rule rewritten in step 02. Why: the derived start jumped forward when an
   earlier subagent stopped, with no lost hook needed. Chosen by the human.
-
 - 2026-12-13: timeline wait bars come from a tracker in `src/state.js` that runs `reduce` on a private, stripped
   state and watches `subWaitTs`. Why: one copy of the 6.1.1 rules; the server serves only `src/state.js` to the
   browser; testable in Node.
@@ -81,33 +80,37 @@ own `tool_start` / `tool_end` / `tokens` keep arriving with `sub.id`; the longes
 
 ## To continue
 
-- Step 02: the wait is not a turn. `turns.count`, `totalMs`, `lastMs` and step time (`addToStep`) do not change.
-  Foreground subagents (stop before `turn_end`) must give the same state as today apart from the new `turnEndTs`.
-- Step 02: `reduce` stores `subs[]` as `{ id, type, startTs, lastTs }` and `turnEndTs`; stored `status` after `turn_end` stays `idle`. The
-  effective status comes from `agentStatus(agent, now)`. The server has no status reader today: add no call site
-  there without one.
-- Step 03: `public/timeline.js` keeps its own spans, outside the shared state; it needs the same rule, so the rule
-  should live in one exported helper of `src/state.js`.
-- Step 03: the start of a wait is the stored `subWaitTs`; `public/timeline.js` builds its own spans from events
-  and must apply the same rule (SPEC 6.1.1, "Отрезок ожидания") for finished waits.
-- Step 03: `agentStatus` can be `subwait` while `subWaitStart` is null (a role leaves the pool with a nested
-  subagent alive). The timer and the bar must accept null.
+All three steps are committed. Nothing is in flight. What a later task should know:
+
 - Known and left as is (SPEC 6.1.1 as written, bounded by the silence rule or rare): `session_end` clears the
   subagents of the whole role, not of one session; `session_start` keeps them; a subagent silent for over 10 min
   across a `turn_start` is not waited for again; a `subagent_stop` arriving before its start is ignored; a
   `turn_end` with no `turn_start` before it moves the start of a running wait; a session that gets its role during
-  a wait leaves its subagent under the old `other:<id>` until the silence limit.
-- Step 03: `renderOthers` in `public/app.js` runs only on an event; chips need a timer tick, or a chip never
-  leaves `subwait` after 10 min of silence. Nodes and the timeline already tick.
-- Step 03: the end of a finished wait is not in the state, and `public/timeline.js` cannot be imported in Node.
-  M6 wants wait intervals under `node --test`: put that logic in a DOM-free module, as `public/tlview.js` is.
-- Step 03: `subWaitStart` returns the start even when `now` equals it; the drawing skips the empty interval.
-- Step 03, to triage: a `skill` event of a plain subagent sets the role's own `skill` (`reduce` has no `ev.sub`
-  check there). During a wait the node would show `Skill: <name>` as the role's. Older than this task; read from
-  the code, not reproduced.
+  a wait leaves its subagent under the old `other:<id>` until the silence limit; after `session_end` a bar with a
+  lost stop shrinks to the last sign of life after 10 min.
+- `agentStatus` can be `subwait` while `subWaitStart` is null (a role leaves the pool with a nested subagent
+  alive): the node then shows the wait with no timer and the timeline draws no bar.
 - Leftover, older than this task: a `needs_input` raised during a wait stays stored after `subagent_stop` until
   the next resolving event; if that `turn_start` hook is lost the role asks for input with no time limit.
 - Leftover for WB-001 step 06 (minimap): the wait is not drawn on the minimap; SPEC 6.3.1 was not changed.
 - `.claude/notes/WB-002/WB-002.md` is the pre-koji task note; its content is in this ticket now.
 
 ## Outcome
+
+Built (M6, SPEC 6.1.1), commits `ee1b8dd`, `bd0fdc7`, `5b01c93`:
+
+- SPEC: status `subwait`, section 6.1.1, M6 criteria.
+- Reducer: running subagents with their last sign of life, `turnEndTs`, the stored start of the wait
+  (`subWaitTs`); read-time helpers `agentStatus`, `aliveSubs`, `subWaitStart`; a wait tracker for the timeline that
+  runs the reducer on a private state. No clock in `src/state.js`.
+- UI: the node (ring on, «ждёт сабагента», timer from the start of the wait, `Agent: <type>`), the chip of a
+  session without a role (dotted mark, expires by timer), a paler bar on the timeline with a legend entry. A plain
+  subagent's skill is no longer shown as the role's.
+- Demo: in review round 2 the reviewer waits for a background `general-purpose` subagent.
+- Tests: 73 → 98. Step 03 passed review with no findings and QA with no defects.
+
+Left out: a status on agent cards; the minimap; per-session subagent lists; the leftovers above.
+
+Not verified by anyone: a wait on a live server after this change (the running server needs a restart);
+`needs_input` during a wait, a pool role and a shortening bar on screen (covered by tests); the chip was seen by
+the implementer only; Firefox and Safari.
