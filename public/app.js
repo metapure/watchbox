@@ -775,6 +775,13 @@ function schedule(/** @type {boolean} */ log) {
   });
 }
 
+// Header and tab name the project the page watches (SPEC 6); the tab puts it first so narrow tabs differ.
+function renderProject() {
+  const p = state?.project;
+  document.title = p ? S.tabProject(p) : S.title;
+  $('title').textContent = p ? S.titleProject(p) : S.title;
+}
+
 function renderStatic() {
   document.title = S.title;
   $('title').textContent = S.title;
@@ -824,6 +831,7 @@ function connect() {
     const data = JSON.parse(/** @type {MessageEvent} */ (e).data);
     state = data.state;
     meta = data.meta;
+    renderProject();
     const saved = Number(localStorage.getItem(sinceKey()));
     edgesSince = saved > 0 ? saved : null;
     renderEdgeSince();
@@ -842,6 +850,7 @@ function connect() {
     if (!state) return;
     const ev = JSON.parse(e.data);
     reduce(state, ev);
+    if (ev.type === 'session_start') renderProject();
     if (historyReady) timelinePush(ev);
     else pending.push(ev);
     const id = ev.type === 'handoff' ? ev.handoffId : ev.type === 'turn_start' && ev.origin === 'me' ? ev.id : null;

@@ -371,3 +371,23 @@ test('subwait: tracker stores no content', () => {
   assert.ok(!JSON.stringify(spans).includes(marker));
   for (const s of spans) assert.ok(!JSON.stringify(s).includes(marker));
 });
+
+test('project: from the event, else the folder of cwd; the latest start wins, a start without one keeps it', () => {
+  const s = createState({ roles });
+  assert.equal(s.project, null);
+  reduce(s, ev({ type: 'session_start', session: 'a' }));
+  assert.equal(s.project, null);
+  assert.equal(s.sessions.a.project, undefined);
+  reduce(s, ev({ type: 'session_start', session: 'a', cwd: '/w/acme-shop/sub', project: 'acme-shop' }));
+  assert.equal(s.project, 'acme-shop');
+  // A log written before M7: the last segment of cwd, a trailing slash too.
+  reduce(s, ev({ type: 'session_start', session: 'b', role: 'reviewer', cwd: '/w/old-blog/' }));
+  assert.equal(s.project, 'old-blog');
+  reduce(s, ev({ type: 'session_start', session: 'c', role: 'reviewer' }));
+  assert.equal(s.project, 'old-blog');
+  assert.deepEqual([s.sessions.a.project, s.sessions.b.project, s.sessions.c.project], ['acme-shop', 'old-blog', undefined]);
+  // A pool subagent's compaction names the project but adds no session.
+  reduce(s, ev({ type: 'session_start', session: 'p', pool: true, project: 'pool-proj' }));
+  assert.equal(s.project, 'pool-proj');
+  assert.equal(s.sessions.p, undefined);
+});

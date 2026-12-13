@@ -21,8 +21,10 @@ export function createState(cfg) {
     agents: {},
     /** @type {Record<string, true>} sessions without a role hidden from the main view by the human (SPEC 6.1) */
     hidden: {},
-    /** @type {Record<string, { role: string, name?: string, model?: string }>} */
+    /** @type {Record<string, { role: string, name?: string, model?: string, project?: string }>} */
     sessions: {},
+    /** @type {string | null} project of the latest session_start, named in the page header (SPEC 6) */
+    project: null,
     /** @type {Record<string, number>} directed edge "from>to" -> handoffs */
     edges: {},
     /** @type {any[]} handoffs and human prompts, in order of first appearance */
@@ -369,13 +371,18 @@ export function reduce(state, ev) {
   if (ev.ticket) state.current = { ticket: ev.ticket, step: ev.step ?? state.current.step };
 
   switch (ev.type) {
-    case 'session_start':
+    case 'session_start': {
+      const folder = String(ev.cwd ?? '').split('/').filter(Boolean).pop();
+      // Logs written before M7 have no project: the folder of cwd stands in for it (SPEC 6).
+      const project = ev.project || folder;
       // A pool subagent's compaction restarts nothing of the parent session.
-      if (!ev.pool) state.sessions[ev.session] = { role: ev.role, name: ev.name, model: ev.model };
+      if (!ev.pool) state.sessions[ev.session] = { role: ev.role, name: ev.name, model: ev.model, ...(project ? { project } : {}) };
+      if (project) state.project = project;
       if (a && ev.model) a.model = ev.model;
       // What tells two sessions without a role apart: its name, else the folder it runs in.
-      if (a && isOther(key)) a.label = ev.name || String(ev.cwd ?? '').split('/').filter(Boolean).pop() || null;
+      if (a && isOther(key)) a.label = ev.name || folder || null;
       break;
+    }
     case 'role_hidden':
       if (ev.hidden) state.hidden[ev.target] = true;
       else if (ev.target) delete state.hidden[ev.target];

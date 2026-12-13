@@ -22,9 +22,13 @@ main { max-width: 1280px; margin: 0 auto; display: grid; gap: 40px; }
 
 /* header */
 .top { max-width: 1280px; margin: 0 auto 34px; display: flex; justify-content: space-between; align-items: center; gap: 24px; }
-.brand { display: flex; gap: 18px; align-items: center; }
+.brand { display: flex; gap: 18px; align-items: center; min-width: 0; }
+.brand > div { min-width: 0; }
 .brand-bar { width: 12px; align-self: stretch; min-height: 64px; border-radius: 6px; background: #10b981; }
-.brand h1 { margin: 0; font-size: 46px; font-weight: 800; letter-spacing: -0.02em; line-height: 1; }
+/* A long project name is cut, not wrapped: the header keeps one line at 1280 px (SPEC 6). The padding gives
+   descenders room inside the clipped box; the negative margin keeps the header height. */
+.brand h1 { margin: 0; font-size: 46px; font-weight: 800; letter-spacing: -0.02em; line-height: 1; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; padding-bottom: 0.15em; margin-bottom: -0.15em; }
 .brand p { margin: 8px 0 0; font-size: 16px; font-weight: 600; color: var(--muted); }
 .top-right { display: flex; gap: 12px; align-items: center; }
 .pill { display: inline-flex; align-items: center; gap: 6px; border: 2px solid var(--ink); border-radius: 999px; padding: 4px 12px;

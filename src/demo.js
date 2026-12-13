@@ -221,7 +221,7 @@ export class Demo {
     this.elapsedMs = 0;
     this.rand = mulberry32(seed);
     this.dir = fs.mkdtempSync(path.join(os.tmpdir(), 'watchbox-demo-'));
-    this.project = path.join(this.dir, 'project');
+    this.project = path.join(this.dir, 'demo');
   }
 
   /** Scenario seconds. @param {number} sec */

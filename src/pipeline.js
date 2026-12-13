@@ -212,6 +212,9 @@ export class Pipeline {
     const compactRole = raw.hook_event_name === 'SessionStart' && !raw.agent_id ? this.poolRole(s, raw.agent_type) : null;
     // Any hook of a pool subagent names its id: a subagent started before watchbox still gets SendMessage arrows.
     if (subRole) this.poolAgents.set(String(raw.agent_id), subRole);
+    // The page names the project by one folder name; the full path never goes into this field (SPEC 4, 6).
+    const project = s.cwd ? path.basename(s.cwd) : '';
+    if (project) for (const e of out.events) if (e.type === 'session_start') e.project = project;
     for (const e of out.events) {
       const lifecycle = e.type === 'subagent_start' || e.type === 'subagent_stop';
       const r = lifecycle ? this.poolRole(s, e.agentType) : e.sub ? subRole : compactRole;

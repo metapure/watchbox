@@ -100,4 +100,6 @@ test('demo scenario: handoffs, statuses, privacy, restart', async () => {
   const p2 = new Pipeline({ config: cfg, store: new Store(dir) });
   p2.restore(new Store(dir).readAll());
   assert.deepEqual(p2.state, p.state);
+  // The page header names the demo project (SPEC 6).
+  assert.equal(p.state.project, 'demo');
 });

@@ -50,8 +50,8 @@ Potential feature, not planned: recorded on 2026-12-12 so the idea is not lost. 
 
 | # | Step | One line | QA | State |
 |---|---|---|---|---|
-| 01 | `01-spec-m7` | SPEC 2.6, 3.1, 6.1 (project name), new 6.7, 8, M7 criteria; module list in CLAUDE.md. Docs only. | no | accepted |
-| 02 | `02-project-name` | Project name in the page header and the tab title, live, demo and replay. | yes | planned |
+| 01 | `01-spec-m7` | SPEC 2.6, 3.1, 6.1 (project name), new 6.7, 8, M7 criteria; module list in CLAUDE.md. Docs only. | no | committed 446cd09 |
+| 02 | `02-project-name` | Project name in the page header and the tab title, live, demo and replay. | yes | accepted |
 | 03 | `03-alert-rules` | `src/alerts.js`: which events start and end a wait, one alert per wait; `alerts` config; tests. No process spawn. | no | planned |
 | 04 | `04-osascript-wiring` | Notifier through `osascript` with the project name in the title, wired into `serve` in live mode; tests with an injected runner; README. | no | planned |
 
@@ -68,6 +68,8 @@ Potential feature, not planned: recorded on 2026-12-12 so the idea is not lost. 
   notification without the project is useless in that setup.
 - 2026-12-13: each step of this task is committed as soon as it is accepted, not once at the end of the
   milestone. Why: the human's word; no push.
+- 2026-12-13: step 02 is checked in the browser by the human, no qa session. Why: the human's word; no
+  `watchbox-qa` session was running.
 
 ## To continue
 
@@ -81,12 +83,13 @@ Potential feature, not planned: recorded on 2026-12-12 so the idea is not lost. 
   its memory from `events.jsonl` on start without firing. `Pipeline.poolRunning` and a pool role's `active` are
   global and never expire: do not use them.
 - A `turn_start` with `continued: true` neither starts a turn nor closes a wait.
-- Step 02: the demo project directory is `<tmp>/project` (`src/demo.js`); SPEC says the demo project is `demo`.
 - Project name source: `session_start` carries `cwd`; `Pipeline.projectRoot()` walks up to the directory that
   holds `notesRoot`, and the reducer has no `node:path` or `node:fs`. The name must also be known after a
   restart (rebuilt from `events.jsonl`) and when the server starts before any session. The page title is set in
   `public/app.js` (`document.title = S.title`), the header is `#title` in `public/index.html`.
-- Open for the spec of step 03: whether sessions without a role (`other`) alert on turn end; a human chatting in
-  a session gets a notification after every reply.
+- Step 04 wiring: restore feeds `createAlerts().feed(ev)` for every stored event; the live listener calls
+  `feed(ev, pipeline.state, <name of the session's cwd from pipeline.sessions>)`. README: `alerts` config, the
+  one-project-per-server rule, old logs naming the project after the session's start folder.
+- Sessions without a role alert on permission and question only, never on turn end or idle.
 - Nobody but the human can confirm that a real notification appears: the last step ends with that manual check.
 

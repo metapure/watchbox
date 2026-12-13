@@ -1,7 +1,9 @@
 // @ts-check
 // Sessions without a role (SPEC 6.1): each is its own, an empty one is not shown, the human can hide them.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import http from 'node:http';
+import path from 'node:path';
 import { test } from 'node:test';
 import { Pipeline } from '../src/pipeline.js';
 import { createServer } from '../src/server.js';
@@ -70,4 +72,28 @@ test('POST /api/hide: own page only, JSON only, sessions without a role only', a
   } finally {
     server.close();
   }
+});
+
+test('session_start names the project by the folder that holds the notes root, never by a path; restore keeps it', () => {
+  const store = memStore();
+  const p = new Pipeline({ config: testConfig(), store });
+  const root = path.join(tmpDir(), 'acme-shop');
+  fs.mkdirSync(path.join(root, '.claude', 'notes'), { recursive: true });
+  fs.mkdirSync(path.join(root, 'src', 'api'), { recursive: true });
+  p.hook({ session_id: 'aaaa1111-x', cwd: path.join(root, 'src', 'api'), hook_event_name: 'SessionStart', source: 'startup' });
+  const start = store.events.find((e) => e.type === 'session_start');
+  assert.equal(start.project, 'acme-shop');
+  assert.ok(!start.project.includes('/'));
+  assert.equal(p.state.project, 'acme-shop');
+  // No notes root above: the folder of cwd itself.
+  p.hook({ session_id: 'bbbb2222-y', cwd: path.join(tmpDir(), 'loose', 'dir'), hook_event_name: 'SessionStart', source: 'startup' });
+  assert.equal(store.events.filter((e) => e.type === 'session_start')[1].project, 'dir');
+  assert.equal(p.state.project, 'dir');
+  assert.equal(p.state.sessions['aaaa1111-x'].project, 'acme-shop');
+  // Only session_start carries the field.
+  assert.ok(store.events.every((e) => e.type === 'session_start' || !('project' in e)));
+  const p2 = new Pipeline({ config: testConfig(), store: memStore() });
+  p2.restore(store.events);
+  assert.equal(p2.state.project, p.state.project);
+  assert.deepEqual(p2.state.sessions, p.state.sessions);
 });

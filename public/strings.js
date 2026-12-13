@@ -1,6 +1,8 @@
 // All UI text lives here so the language can change in one place.
 export default {
   title: 'watchbox',
+  titleProject: (/** @type {string} */ p) => `watchbox · ${p}`,
+  tabProject: (/** @type {string} */ p) => `${p} · watchbox`,
   subtitle: 'Три сессии Claude Code: кто кому что передал, кто чем занят, сколько это стоило',
   mode: { demo: 'ДЕМО', live: 'ЖИВЬЁМ', replay: 'ЗАПИСЬ' },
   online: 'на связи',
