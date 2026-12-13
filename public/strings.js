@@ -17,6 +17,7 @@ export default {
     working: 'работает',
     idle: 'свободен',
     needs_input: 'ждёт ответа',
+    subwait: 'ждёт сабагента',
   },
   needsKind: {
     permission: 'нужно разрешение',
@@ -111,9 +112,11 @@ export default {
     turn: 'ход',
     running: 'идёт',
     waiting: 'ждёт ответа',
+    subwait: 'ждёт сабагента',
     tools: { read: 'чтение', write: 'запись', bash: 'bash', browser: 'браузер', skill: 'скилл', other: 'прочее' },
     turnLegend: 'ход (цвет роли)',
     waitLegend: 'ждёт ответа',
+    subwaitLegend: 'ждёт сабагента',
     handLegend: 'передача',
   },
   tokens: {

@@ -1,7 +1,9 @@
 // @ts-check
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { agentStatus, aliveSubs, createState, reduce, subWaitStart, SUB_SILENCE_MS } from '../src/state.js';
+import {
+  agentStatus, aliveSubs, createState, createWaitTracker, reduce, subEnd, subWaitStart, SUB_SILENCE_MS, waitEnd,
+} from '../src/state.js';
 
 const roles = [{ id: 'orchestrator' }, { id: 'implementer' }, { id: 'reviewer' }];
 let n = 0;
@@ -249,4 +251,123 @@ test('subwait: a subagent silent at the end of the turn is waited for from that 
   reduce(s, ev({ type: 'tool_start', ts: end + 1000, toolUseId: 'g', tool: 'Grep', sub }));
   assert.equal(agentStatus(a, end + 1000), 'subwait');
   assert.equal(subWaitStart(a, end + 1000), end);
+});
+
+const toolStart = (/** @type {number} */ ts) => ({ type: 'tool_start', ts, toolUseId: 'g', tool: 'Grep', sub });
+/** Waits collected from the events, all of one role. @param {any[]} events */
+const track = (events) => {
+  const t = createWaitTracker();
+  for (const e of events) t.push(ev(e));
+  return t;
+};
+const spansOf = (/** @type {any[]} */ events) => track(events).spans('implementer');
+/** The start holds while one of two subagents stops. */
+const steady = [...waiting, subStart(5000, 'b'), subStop(6000, 'a'), subStop(7000, 'b')];
+
+test('subwait: a skill of a plain subagent is counted but is not the role current skill', () => {
+  const s = run([...waiting, { type: 'skill', ts: 4000, name: 'code-review', sub }]);
+  assert.equal(s.agents.implementer.skill, null);
+  assert.equal(s.agents.implementer.skills['code-review'], 1);
+  const own = run([waiting[0], { type: 'skill', ts: 2000, name: 'code-review' }]);
+  assert.equal(own.agents.implementer.skill, 'code-review');
+});
+
+test('subwait: tracker gives one span from the end of the turn to the stop', () => {
+  const events = [...waiting, toolStart(5000), subStop(6000)];
+  const [running] = spansOf(waiting);
+  assert.equal(running.cap, null);
+  assert.equal(waitEnd(running, 4000), 4000);
+  const spans = spansOf(events);
+  assert.equal(spans.length, 1);
+  assert.equal(spans[0].start, 3000);
+  assert.equal(spans[0].cap, 6000);
+  for (const now of [6000, 6001, 6000 + SUB_SILENCE_MS]) assert.equal(waitEnd(spans[0], now), 6000);
+});
+
+test('subwait: tracker has nothing to draw for a subagent that stops before the turn ends', () => {
+  const spans = spansOf([waiting[0], subStart(2000), subStop(2500), waiting[2]]);
+  assert.deepEqual(spans.filter((s) => waitEnd(s, 9000) > s.start), []);
+});
+
+test('subwait: tracker splits the wait by a turn in between', () => {
+  const spans = spansOf([...overlap, subStop(9000, 'b')]);
+  assert.deepEqual(spans.map((s) => [s.start, s.cap]), [[3000, 5100], [7000, 9000]]);
+  assert.ok(spans.every((s) => 'b' in s.subs));
+  assert.equal(waitEnd(spans[0], 9000 + 2 * SUB_SILENCE_MS), 5100);
+});
+
+test('subwait: a finished bar does not shrink when its subagent goes on', () => {
+  const t = track([...waiting, { type: 'turn_start', ts: 63_000, origin: 'me' }]);
+  const [span] = t.spans('implementer');
+  const late = 2000 + SUB_SILENCE_MS + 1;
+  assert.equal(waitEnd(span, 63_000), 63_000);
+  t.push(ev(toolStart(90_000)));
+  assert.equal(waitEnd(span, 63_000), 63_000);
+  assert.equal(waitEnd(span, late), 63_000);
+  t.push(ev(subStop(120_000)));
+  assert.equal(waitEnd(span, 63_000), 63_000);
+  assert.equal(waitEnd(span, late), 63_000);
+});
+
+test('subwait: a subagent started again inside a wait loses its old stop', () => {
+  const spans = spansOf([
+    waiting[0], subStart(2000, 'a'), subStart(2500, 'b'), waiting[2],
+    subStop(6000, 'a'), subStart(7000, 'a'), subStop(8000, 'b'), toolStart(20_000),
+  ]);
+  assert.equal(spans.length, 1);
+  assert.equal(waitEnd(spans[0], 21_000), 21_000);
+});
+
+test('subwait: tracker keeps one span while the start does not move', () => {
+  const spans = spansOf(steady);
+  assert.deepEqual(spans.map((s) => [s.start, s.cap]), [[3000, 7000]]);
+  assert.deepEqual(Object.values(spans[0].subs).map((s) => s.type), ['general-purpose', 'general-purpose']);
+});
+
+test('subwait: a bar with a lost stop shortens to the last sign of life', () => {
+  const [span] = spansOf(waiting);
+  const limit = 2000 + SUB_SILENCE_MS;
+  assert.equal(waitEnd(span, limit - 1), limit - 1);
+  assert.equal(subEnd(span.subs.a, limit), 2000);
+  assert.equal(waitEnd(span, limit), 2000);
+  const [seen] = spansOf([...waiting, toolStart(5000)]);
+  assert.equal(waitEnd(seen, 5000 + SUB_SILENCE_MS), 5000);
+});
+
+test('subwait: tracker caps the wait at session_end and skips a pool role', () => {
+  const [span] = spansOf([...waiting, { type: 'session_end', ts: 4000 }]);
+  assert.equal(span.cap, 4000);
+  const pool = { agentId: 'p', agentType: 'implementer', pool: true };
+  assert.deepEqual(spansOf([
+    { type: 'subagent_start', ts: 1000, ...pool }, { ...subStart(2000, 'n'), nested: true }, { type: 'subagent_stop', ts: 3000, ...pool },
+  ]), []);
+});
+
+test('subwait: tracker and reducer agree on the start after every event', () => {
+  const agree = (/** @type {any[]} */ events) => {
+    const s = createState({ roles });
+    const t = createWaitTracker();
+    for (const e of events.map(ev)) {
+      reduce(s, e);
+      t.push(e);
+      const open = t.spans('implementer').filter((x) => x.cap === null);
+      const start = subWaitStart(s.agents.implementer, e.ts);
+      assert.deepEqual(open.map((x) => x.start), start === null ? [] : [start], JSON.stringify(e));
+    }
+  };
+  agree([...waiting, toolStart(5000), subStop(6000)]);
+  agree([...overlap, subStop(9000, 'b')]);
+  agree(steady);
+});
+
+test('subwait: tracker stores no content', () => {
+  const marker = 'SECRET-MARKER';
+  const t = track([
+    ...waiting, { ...toolStart(4000), tool: marker, target: marker, snippet: marker },
+    { ...subStart(5000, 'b'), prompt: marker }, { type: 'turn_start', ts: 6000, origin: 'task', snippet: marker },
+  ]);
+  const spans = t.spans('implementer');
+  assert.equal(spans.length, 1);
+  assert.ok(!JSON.stringify(spans).includes(marker));
+  for (const s of spans) assert.ok(!JSON.stringify(s).includes(marker));
 });

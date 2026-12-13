@@ -145,6 +145,81 @@ export function subWaitStart(agent, now) {
   return agent.subWaitTs ?? null;
 }
 
+/**
+ * One wait of a role, running or finished (SPEC 6.1.1). `cap`: when the role left the wait, null while it lasts.
+ * @typedef {{ start: number, cap: number | null, subs: Record<string, { type: string, lastTs: number, stopTs: number | null }> }} WaitSpan
+ */
+
+const WAIT_EVENTS = new Set(['session_start', 'session_end', 'turn_start', 'turn_end', 'subagent_start', 'subagent_stop']);
+
+/**
+ * Collects the waits of every role from the event stream, for the timeline (SPEC 6.1.1, 6.3). The rules stay in
+ * `reduce`: it runs on a private state here and the tracker only watches `subWaitTs`.
+ */
+export function createWaitTracker() {
+  const shadow = createState({ roles: [] });
+  /** @type {Map<string, WaitSpan[]>} */
+  const all = new Map();
+  /** @type {Map<string, WaitSpan>} */
+  const open = new Map();
+
+  /** @param {any} ev */
+  function push(ev) {
+    const key = agentKey(ev);
+    if (!key || key === 'me') return;
+    const structural = WAIT_EVENTS.has(ev.type);
+    if (!structural && !ev.sub) return;
+    // Ids, types and times only: the private state must stay small and hold no content (SPEC 8).
+    reduce(shadow, {
+      type: structural ? ev.type : 'sub', ts: ev.ts, role: ev.role, session: ev.session, pool: ev.pool, sub: ev.sub,
+      agentId: ev.agentId, agentType: ev.agentType, continued: ev.continued,
+    });
+    // Finished spans too: a subagent that outlives the cap must not make its bar shrink later.
+    for (const span of all.get(key) ?? []) {
+      const sub = ev.pool ? undefined : span.subs[ev.type === 'subagent_stop' ? ev.agentId : ev.sub?.id];
+      if (!sub || sub.stopTs !== null) continue;
+      if (ev.type === 'subagent_stop') sub.stopTs = ev.ts;
+      else sub.lastTs = Math.max(sub.lastTs, ev.ts);
+    }
+    const a = shadow.agents[key];
+    const start = a.pool ? null : a.subWaitTs;
+    let span = open.get(key);
+    if (span && start !== span.start) {
+      span.cap = ev.ts;
+      open.delete(key);
+      span = undefined;
+    }
+    if (!span && start !== null) {
+      span = { start, cap: null, subs: {} };
+      open.set(key, span);
+      if (!all.has(key)) all.set(key, []);
+      all.get(key)?.push(span);
+    }
+    // What is in the list is running: a subagent started again loses its old stop.
+    if (span) for (const s of a.subs) span.subs[s.id] = { type: s.type, lastTs: s.lastTs, stopTs: null };
+  }
+
+  return { push, spans: (/** @type {string} */ role) => all.get(role) ?? [] };
+}
+
+/**
+ * End of one subagent of a wait (SPEC 6.1.1): its stop, else now while it is alive, else its last sign of life.
+ * @param {{ lastTs: number, stopTs: number | null }} sub @param {number} now
+ */
+export function subEnd(sub, now) {
+  return sub.stopTs ?? (now - sub.lastTs < SUB_SILENCE_MS ? now : sub.lastTs);
+}
+
+/**
+ * End of a wait at `now` (SPEC 6.1.1). Not later than its start: there is nothing to draw.
+ * @param {WaitSpan} span @param {number} now
+ */
+export function waitEnd(span, now) {
+  const subs = Object.values(span.subs);
+  const end = subs.length ? Math.max(...subs.map((s) => subEnd(s, now))) : span.start;
+  return span.cap === null ? end : Math.min(end, span.cap);
+}
+
 /** @param {any} state @param {any} h */
 function upsertHandoff(state, h) {
   const i = state.handoffIndex[h.handoffId];
@@ -344,7 +419,8 @@ export function reduce(state, ev) {
     case 'skill':
       if (!a) break;
       a.skills[ev.name] = (a.skills[ev.name] ?? 0) + 1;
-      a.skill = ev.name;
+      // A plain subagent's skill is counted but is not what the role itself is doing, as with tools.
+      if (!(ev.sub && !ev.pool)) a.skill = ev.name;
       break;
     case 'subagent_start': {
       if (!a) break;

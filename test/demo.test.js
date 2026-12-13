@@ -6,6 +6,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { Demo, PRIVACY_MARKER } from '../src/demo.js';
 import { Pipeline } from '../src/pipeline.js';
+import { agentStatus, createWaitTracker, waitEnd } from '../src/state.js';
 import { Store } from '../src/store.js';
 import { testConfig, tmpDir } from './helpers.js';
 
@@ -21,9 +22,13 @@ test('demo scenario: handoffs, statuses, privacy, restart', async () => {
   const p = new Pipeline({ config: cfg, store, clock, speed: Infinity });
   /** @type {string[]} */
   const statuses = [];
+  /** @type {string[]} */
+  const reviewer = [];
   p.listeners.add(() => {
     const s = p.state.agents.implementer?.status;
     if (s && statuses.at(-1) !== s) statuses.push(s);
+    const r = agentStatus(p.state.agents.reviewer, clock());
+    if (reviewer.at(-1) !== r) reviewer.push(r);
   });
   demo = new Demo({ pipeline: p, clock, speed: Infinity, instant: true });
   await demo.run();
@@ -55,7 +60,7 @@ test('demo scenario: handoffs, statuses, privacy, restart', async () => {
   assert.equal(step.status, 'закоммичен abc1234');
   assert.equal(step.files['report.md'].lastRound, 2);
   assert.equal(p.state.agents.reviewer.skills['security-review'], 1);
-  assert.equal(p.state.agents.reviewer.subagents.count, 1);
+  assert.equal(p.state.agents.reviewer.subagents.count, 2);
   // Step phases (SPEC 6.6) and rounds (SPEC 6.5) of the scenario.
   const ph = step;
   assert.deepEqual(ph.phases.map((/** @type {any} */ x) => x.phase + (x.round ?? '')),
@@ -70,6 +75,21 @@ test('demo scenario: handoffs, statuses, privacy, restart', async () => {
     assert.ok(p.state.agents[r].tokens.total > 0);
     assert.ok(p.state.agents[r].turns.count > 0);
   }
+  // The second subagent outlives its turn: the reviewer waits, then its report starts a turn (SPEC 6.1.1). The stop
+  // and the new turn are two events at one moment, hence the idle in between.
+  const wait = reviewer.indexOf('subwait');
+  assert.deepEqual(reviewer.slice(wait, wait + 3), ['subwait', 'idle', 'working']);
+  assert.equal(reviewer.lastIndexOf('subwait'), wait);
+  const tracker = createWaitTracker();
+  for (const e of events) tracker.push(e);
+  const { lastTs } = p.state;
+  const spans = tracker.spans('reviewer').filter((s) => waitEnd(s, lastTs) > s.start);
+  assert.equal(spans.length, 1);
+  const own = events.filter((e) => e.role === 'reviewer');
+  const stop = own.find((e) => e.type === 'subagent_stop' && e.agentType === 'general-purpose');
+  assert.ok(own.some((e) => e.type === 'turn_end' && e.ts === spans[0].start));
+  assert.equal(waitEnd(spans[0], lastTs), stop.ts);
+  assert.equal(own.slice(own.indexOf(stop)).find((e) => e.type === 'turn_start').origin, 'task');
   // Bash writes found by file change, with the right role.
   const bashWrites = events.filter((e) => e.type === 'note_write' && e.via === 'Bash').map((e) => `${e.role}:${e.file}`);
   assert.ok(bashWrites.includes('implementer:report.md'));

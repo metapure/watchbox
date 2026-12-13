@@ -108,10 +108,11 @@ main { max-width: 1280px; margin: 0 auto; display: grid; gap: 40px; }
 .calls .empty { grid-column: 1 / -1; }
 .calls .empty { font-size: 12px; font-weight: 600; opacity: .6; }
 .node.me { align-items: center; justify-content: center; text-align: center; }
-.st-working { background: #fff; }
+.st-working, .st-subwait { background: #fff; }
 .st-idle { background: #f4f4f5; color: var(--muted); }
 .st-needs_input { background: var(--warn); animation: blink 1s steps(2, start) infinite; }
 .spin { width: 11px; height: 11px; border: 2.5px solid var(--ink); border-right-color: transparent; border-radius: 50%; animation: rot .8s linear infinite; }
+.spin.sub { border-style: dotted; border-right-color: var(--ink); animation-duration: 2s; }
 @keyframes rot { to { transform: rotate(360deg); } }
 .dot { width: 9px; height: 9px; border-radius: 50%; background: #a1a1aa; border: 2px solid var(--ink); }
 
@@ -202,6 +203,8 @@ td.snip .f { color: var(--muted); white-space: pre-line; display: -webkit-box; -
 .tl-tick { font-size: 11px; fill: var(--muted); text-anchor: middle; font-weight: 600; }
 .tl-name { font-size: 15px; font-weight: 800; }
 .tl-turn { stroke: var(--ink); stroke-width: 1.5; opacity: .55; }
+.tl-subwait { stroke: var(--ink); stroke-width: 1.5; fill-opacity: .25; stroke-opacity: .55; }
+.sw.tl-subwait { background: linear-gradient(90deg, #8ab4ff80 0 33%, #6ee7a080 33% 66%, #fde68a80 66%); }
 .tl-wait, .sw.tl-wait { fill: #fb923c; background: #fb923c; opacity: .75; stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 4 3; }
 .tl-tool { stroke: var(--ink); stroke-width: 1; }
 .tk-read { fill: #0f766e; background: #0f766e; }

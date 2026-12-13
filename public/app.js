@@ -1,5 +1,5 @@
 // @ts-check
-import { isOther, reduce, shownOthers, shownRoles, tokensWithin } from '/src/state.js';
+import { agentStatus, aliveSubs, isOther, reduce, shownOthers, shownRoles, subWaitStart, tokensWithin } from '/src/state.js';
 import S from './strings.js';
 import { initTimeline, PHASE_COLORS, renderTicketView, renderTimeline, timelinePush, timelineReset } from './timeline.js';
 
@@ -331,19 +331,28 @@ function renderGraph() {
   renderNodes();
 }
 
+/** Mark before the status, on a node and on a chip. @param {string} status */
+function statusLead(status) {
+  if (status === 'working') return '<span class="spin"></span>';
+  if (status === 'subwait') return '<span class="spin sub"></span>';
+  return status === 'idle' ? '<span class="dot"></span>' : '⚠';
+}
+
 function renderNodes() {
+  const now = vnow();
   for (const id of Object.keys(pos)) {
     if (id === 'me') continue;
     const a = state.agents[id];
-    const status = a?.status ?? 'idle';
+    const status = agentStatus(a, now);
+    const subs = aliveSubs(a, now);
     const ring = document.getElementById(`ring-${id}`);
-    ring?.setAttribute('class', `ring${status === 'working' ? ' on' : ''}${status === 'needs_input' ? ' needs' : ''}`);
+    ring?.setAttribute('class', `ring${status === 'working' || status === 'subwait' ? ' on' : ''}${status === 'needs_input' ? ' needs' : ''}`);
     const acts = [];
     // The Agent tool itself is shown as its subagent below.
-    if (a?.tool && !((a.tool.name === 'Agent' || a.tool.name === 'Task') && a.subs.length)) acts.push(`${a.tool.name}${a.tool.target && a.tool.name !== 'Skill' && a.tool.name !== 'Agent' ? `: ${base(a.tool.target)}` : ''}`);
+    if (a?.tool && !((a.tool.name === 'Agent' || a.tool.name === 'Task') && subs.length)) acts.push(`${a.tool.name}${a.tool.target && a.tool.name !== 'Skill' && a.tool.name !== 'Agent' ? `: ${base(a.tool.target)}` : ''}`);
     if (a?.skill) acts.push(`Skill: ${a.skill}`);
-    for (const s of a?.subs ?? []) acts.push(`Agent: ${s.type}`);
-    const lead = status === 'working' ? '<span class="spin"></span>' : status === 'idle' ? '<span class="dot"></span>' : '⚠';
+    for (const s of subs) acts.push(`Agent: ${s.type}`);
+    const lead = statusLead(status);
     const label = status === 'needs_input' ? (S.needsKind[/** @type {keyof typeof S.needsKind} */ (a.needsKind)] ?? S.status.needs_input) : S.status[/** @type {keyof typeof S.status} */ (status)];
     const node = $(`node-${id}`);
     const parallel = pos[id].pool ? Object.keys(a?.active ?? {}).length : 0;
@@ -360,7 +369,8 @@ function renderNodes() {
       node.dataset.html = html;
     }
     const timer = /** @type {HTMLElement} */ (node.querySelector('.timer'));
-    timer.textContent = status !== 'idle' && a?.turnStartTs ? ` · ${fmtClock(vnow() - a.turnStartTs)}` : '';
+    const since = status === 'subwait' ? subWaitStart(a, now) : status !== 'idle' ? a?.turnStartTs : null;
+    timer.textContent = since ? ` · ${fmtClock(now - since)}` : '';
   }
 }
 
@@ -433,12 +443,14 @@ function roleName(id) {
 
 /** Sessions without a role: one chip each, with a button to hide it from the whole page (SPEC 6.1). */
 function renderOthers() {
+  const now = vnow();
   const ids = shownOthers(state);
   const hidden = Object.keys(state.hidden).length;
   const chips = ids.map((id) => {
     const a = state.agents[id];
-    const lead = a.status === 'working' ? '<span class="spin"></span>' : a.status === 'idle' ? '<span class="dot"></span>' : '⚠';
-    return `<span class="other-chip st-${a.status}" title="${esc(`${id}${a.model ? ` · ${a.model}` : ''}`)}">${lead}`
+    const status = agentStatus(a, now);
+    const tip = `${id}${a.model ? ` · ${a.model}` : ''}${status === 'subwait' ? ` · ${S.status.subwait}` : ''}`;
+    return `<span class="other-chip st-${status}" title="${esc(tip)}">${statusLead(status)}`
       + `<b>${esc(roleName(id))}</b>${a.model ? `<small>${esc(a.model)}</small>` : ''}`
       + `<button data-hide="${esc(id)}" title="${esc(S.others.hide)}" aria-label="${esc(S.others.hide)}">×</button></span>`;
   });
@@ -791,7 +803,7 @@ function renderStatic() {
   });
   const sw = (/** @type {string} */ cls, /** @type {string} */ label) => `<span><i class="sw ${cls}"></i>${esc(label)}</span>`;
   /** @type {HTMLElement} */ ($('timeline-panel').querySelector('.tok-title')).textContent = S.tokens.title;
-  $('tl-legend').innerHTML = [sw('tl-sw-turn', S.timeline.turnLegend), sw('tl-wait', S.timeline.waitLegend),
+  $('tl-legend').innerHTML = [sw('tl-sw-turn', S.timeline.turnLegend), sw('tl-subwait', S.timeline.subwaitLegend), sw('tl-wait', S.timeline.waitLegend),
     ...Object.entries(S.timeline.tools).filter(([k]) => k !== 'bash').map(([k, l]) => sw(`tk-${k}`, l)),
     `<span><svg width="44" height="22" viewBox="-6 -8 44 22"><path d="M0,0 H30 V10" class="tl-hand"/><path d="M30,13 l-4,-7 h8 z" class="tl-arrow"/><path d="M0,-5.5 l5.5,5.5 l-5.5,5.5 l-5.5,-5.5 z" class="tl-diamond ch-message"/></svg>${esc(S.timeline.handLegend)}</span>`].join('');
   const phases = Object.entries(S.ticket.phases).map(([k, l]) => `<span><i class="sw" style="background:${PHASE_COLORS[k]}"></i>${esc(l)}</span>`).join('');
@@ -864,7 +876,8 @@ const tlDeps = initTimeline({ root: $('timeline-panel'), getNow: vnow, rerender:
 
 renderStatic();
 connect();
-setInterval(() => state && renderNodes(), 500);
+// Chips too: a wait whose subagent stop was lost runs out with no event (SPEC 6.1.1).
+setInterval(() => { if (state) { renderNodes(); renderOthers(); } }, 500);
 setInterval(() => state && renderTimeline(tlDeps, state), 1000);
 // Token windows and the silence warning depend on time, not only on events.
 setInterval(() => state && renderCards(), 5000);

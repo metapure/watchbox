@@ -3,7 +3,7 @@
 // SSE): turns and tool marks are not part of the shared state, so the snapshot does not grow with them.
 import S from './strings.js';
 import { bucketOf, DEFAULT_VIEW, fit, goLive, MAX_SPAN, niceStep, panBy, pickRange, resolve, select, wheelFactor, zoomAt } from './tlview.js';
-import { agentKey, shownOthers, shownRoles } from '/src/state.js';
+import { agentKey, createWaitTracker, shownOthers, shownRoles, subEnd, waitEnd } from '/src/state.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const LANE_H = 44;
@@ -38,6 +38,8 @@ const tl = {
   turns: {},
   /** @type {Record<string, Span[]>} role -> waiting for the human */
   waits: {},
+  /** waits for a subagent (SPEC 6.1.1) */
+  subWaits: createWaitTracker(),
   /** @type {Record<string, { start: number, end: number | null, tool: string, target?: string, track?: number, run?: string }[]>} */
   tools: {},
   /** @type {Map<string, { role: string, i: number }>} toolUseId -> open mark */
@@ -61,13 +63,14 @@ const tl = {
 };
 
 export function timelineReset() {
-  Object.assign(tl, { turns: {}, waits: {}, tools: {}, open: new Map(), poolRuns: {}, tokens: [], first: 0 });
+  Object.assign(tl, { turns: {}, waits: {}, subWaits: createWaitTracker(), tools: {}, open: new Map(), poolRuns: {}, tokens: [], first: 0 });
 }
 
 /** @param {any} ev */
 export function timelinePush(ev) {
   const r = agentKey(ev);
   if (!r) return;
+  tl.subWaits.push(ev);
   // Tokens of an in-session subagent count to its parent role, as in the cards.
   if (ev.type === 'tokens') {
     tl.tokens.push({ ts: ev.ts, r, input: ev.input ?? 0, output: ev.output ?? 0, cacheRead: ev.cacheRead ?? 0, cacheCreation: ev.cacheCreation ?? 0 });
@@ -544,6 +547,15 @@ export function renderTimeline(deps, state) {
   for (const r of lanes) {
     const y = laneY(r);
     const LH = laneH(r);
+    for (const w of tl.subWaits.spans(r)) {
+      const end = waitEnd(w, now);
+      if (end <= w.start || end < from || w.start > to) continue;
+      const [a, b] = clip(w.start, end);
+      // A subagent that went silent before the wait began was not waited for.
+      const types = new Set(Object.values(w.subs).filter((s) => subEnd(s, now) > w.start).map((s) => s.type));
+      svg.append(el('rect', { x: a, y: y + 9, width: Math.max(b - a, 2), height: LH - 18, rx: 5, style: `fill:${deps.color(r)}`, class: 'tl-subwait' },
+        `${r}: ${S.timeline.subwait} · ${[...types].join(', ')} · ${deps.fmtDur(end - w.start)}`));
+    }
     for (const t of tl.turns[r] ?? []) {
       const end = t.end ?? now;
       if (end < from || t.start > to) continue;

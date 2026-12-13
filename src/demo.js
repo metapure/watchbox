@@ -415,6 +415,22 @@ export class Demo {
     await orch.stop();
     await rev.think(8);
     await rev.bash(`cat ${REPORT}`);
+    // A background subagent that outlives the turn: the reviewer waits for it (SPEC 6.1.1).
+    const bg = { id: `agent_${this.hex(6)}`, type: 'general-purpose' };
+    await rev.tool('Agent', { subagent_type: bg.type, description: 'run the checks', prompt: '…', run_in_background: true }, { sec: 0.5 });
+    rev.hook('SubagentStart', { agent_id: bg.id, agent_type: bg.type });
+    await rev.stop();
+    await this.wait(10);
+    await rev.tool('Bash', { command: 'npm test', description: 'run tests' }, { sec: 12, sub: bg, response: { stdout: PRIVACY_MARKER } });
+    await this.wait(15);
+    await rev.tool('Read', { file_path: this.abs('src/routes/x.js') }, { sec: 0.5, sub: bg, response: { file: { content: '…' } } });
+    await this.wait(20);
+    rev.hook('SubagentStop', { agent_id: bg.id, agent_type: bg.type });
+    // Its report comes back as a task notification and starts a new turn.
+    const note = '<task-notification>\n…\n</task-notification>';
+    rev.line({ type: 'user', isMeta: true, message: { role: 'user', content: note } });
+    rev.busy = true;
+    rev.hook('UserPromptSubmit', { prompt: note });
     await rev.think(25, 1.5);
     await rev.bash(`cat >> ${REVIEW} <<'EOF'\n…\nEOF`, () =>
       this.append(REVIEW, '## Раунд 2\nВердикт: Можно коммитить\n**Мелочь.** Опечатка в имени теста.\n'));

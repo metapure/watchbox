@@ -50,8 +50,8 @@ own `tool_start` / `tool_end` / `tokens` keep arriving with `sub.id`; the longes
 | # | Step | One line | QA | State |
 |---|---|---|---|---|
 | 01 | `01-spec-bg-subagent` | SPEC 6.1, new 6.1.1, 6.2, 6.3, 9 (M6), 10 q8: the "waiting for a subagent" state and its acceptance criteria. Docs only. | no | committed ee1b8dd |
-| 02 | `02-reducer` | `src/state.js`: turn end with running subagents keeps the role busy; ends on last stop, session end or silence. Tests. Spec check: yes (state machine). | no | accepted |
-| 03 | `03-ui-demo` | Node, chip and timeline show the wait; demo gets a background subagent that outlives its turn; demo test. | yes | planned |
+| 02 | `02-reducer` | `src/state.js`: turn end with running subagents keeps the role busy; ends on last stop, session end or silence. Tests. Spec check: yes (state machine). | no | committed bd0fdc7 |
+| 03 | `03-ui-demo` | Node, chip and timeline show the wait; demo gets a background subagent that outlives its turn; demo test. Spec check: yes (wait tracker). | yes | accepted |
 
 ## Decisions
 
@@ -72,6 +72,12 @@ own `tool_start` / `tool_end` / `tokens` keep arriving with `sub.id`; the longes
 - 2026-12-13: the start of the wait is stored by `reduce` (`subWaitTs`), set when the role enters the wait and
   fixed until it ends; SPEC 6.1.1 start rule rewritten in step 02. Why: the derived start jumped forward when an
   earlier subagent stopped, with no lost hook needed. Chosen by the human.
+
+- 2026-12-13: timeline wait bars come from a tracker in `src/state.js` that runs `reduce` on a private, stripped
+  state and watches `subWaitTs`. Why: one copy of the 6.1.1 rules; the server serves only `src/state.js` to the
+  browser; testable in Node.
+- 2026-12-13: the wait bar has a pale fill (.25) and an outline as strong as a turn bar's; the legend swatch is
+  stronger (50 %) than the bar. Why: QA found the first look too weak. Chosen by the human.
 
 ## To continue
 
