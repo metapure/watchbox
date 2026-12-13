@@ -152,4 +152,14 @@ export default {
     time: 'время ходов',
   },
   unknownTo: '?',
+  alerts: {
+    what: {
+      permission: 'ждёт разрешения',
+      question: 'задал вопрос',
+      other: 'ждёт ответа',
+      turnEnd: 'закончил ход, ждёт вас',
+      failed: 'ход оборвался ошибкой',
+      idle: 'простаивает',
+    },
+  },
 };

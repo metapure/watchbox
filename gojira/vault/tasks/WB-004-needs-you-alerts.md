@@ -51,8 +51,8 @@ Potential feature, not planned: recorded on 2026-12-12 so the idea is not lost. 
 | # | Step | One line | QA | State |
 |---|---|---|---|---|
 | 01 | `01-spec-m7` | SPEC 2.6, 3.1, 6.1 (project name), new 6.7, 8, M7 criteria; module list in CLAUDE.md. Docs only. | no | committed 446cd09 |
-| 02 | `02-project-name` | Project name in the page header and the tab title, live, demo and replay. | yes | accepted |
-| 03 | `03-alert-rules` | `src/alerts.js`: which events start and end a wait, one alert per wait; `alerts` config; tests. No process spawn. | no | planned |
+| 02 | `02-project-name` | Project name in the page header and the tab title, live, demo and replay. | yes | committed f7495a9 |
+| 03 | `03-alert-rules` | `src/alerts.js`: which events start and end a wait, one alert per wait; `alerts` config; tests. No process spawn. | no | accepted |
 | 04 | `04-osascript-wiring` | Notifier through `osascript` with the project name in the title, wired into `serve` in live mode; tests with an injected runner; README. | no | planned |
 
 ## Decisions
@@ -76,9 +76,21 @@ Potential feature, not planned: recorded on 2026-12-12 so the idea is not lost. 
 - Seams: `Pipeline.listeners` (`src/pipeline.js`) already feeds SSE in `src/server.js`; alerts subscribe the
   same way. `restore()` does not call listeners, so a restart raises nothing. Wiring goes in `bin/watchbox.js`
   next to `createServer`, under `meta.mode === 'live'`.
-- One hook can raise two `needs_input` in a row (`PermissionRequest`, then `Notification permission_prompt`),
-  and `idle_prompt` follows a turn end by about a minute: a wait is one episode per session, closed by
-  `turn_start`, `input_resolved` or `session_end`.
+- Waits are per opener (the session, or each subagent), several per session. An attributed reason
+  (`PermissionRequest`, `AskUserQuestion`, anything with `sub`, `turn_end`) is silent only while its own opener's
+  wait is open; an unattributed one (a `Notification` without `sub`, `idle_prompt` included) while any wait of
+  the session is open. Closed by `turn_start` (all), the opener's next `tool_start`, the session's `turn_end`
+  (its own), a subagent's stop (its own). Not by `tool_end`, not by `input_resolved`: `pendingInput` in
+  `src/normalize.js` is one flag per session, cleared by any subagent's `PreToolUse`, not restored on start.
+- Not verified live: whether `Notification` and `PermissionRequest` of a subagent carry `agent_id`; whether
+  `idle_prompt` fires while a background subagent runs. If a subagent's `PermissionRequest` has no `agent_id`,
+  its prompt is lost while the parent session's idle wait is open. One raw payload dump (`serve --debug-raw`) of
+  a background subagent asking permission settles it.
+- Known and not fixed: a subagent's wait whose `SubagentStop` is lost also mutes the session's unattributed
+  notifications (`idle_prompt` included) until the next `turn_start`.
+- Leftover, not in this task: `Pipeline.restore` does not rebuild `turnStartTs` and `pendingInput`. After a
+  restart mid-turn a queued message loses `continued` (turn timing on the page; a possible false turn-end
+  alert), and the page's "needs input" state is not cleared by the answer.
 - The alert module counts a session's running subagents itself (plain and pool, 10 min silence rule) and rebuilds
   its memory from `events.jsonl` on start without firing. `Pipeline.poolRunning` and a pool role's `active` are
   global and never expire: do not use them.
