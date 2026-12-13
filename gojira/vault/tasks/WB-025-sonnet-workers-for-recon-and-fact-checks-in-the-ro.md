@@ -4,7 +4,7 @@ aliases:
   - WB-025
 title: Sonnet workers for recon and fact checks in the role prompts
 type: chore
-status: in-progress
+status: review
 domain: WB
 assignee: ''
 sprint: ''
@@ -13,7 +13,7 @@ points: 0
 blocked_by: []
 tags:
   - domain/WB
-  - status/in-progress
+  - status/review
   - type/chore
 created: '2026-12-13'
 updated: '2026-12-13'
@@ -42,7 +42,7 @@ step, the same care in what gets decided.
 
 | # | Step | One line | QA | State |
 |---|---|---|---|---|
-| 01 | `01-sonnet-workers` | A "Workers" section in the four role prompts, `qa` moved to Sonnet, a line in `harness/README.md`. | no | accepted |
+| 01 | `01-sonnet-workers` | A "Workers" section in the four role prompts, `qa` moved to Sonnet, a line in `harness/README.md`. | no | committed e21fb21 |
 
 ## Decisions
 
@@ -53,13 +53,24 @@ step, the same care in what gets decided.
 
 ## To continue
 
-- Where it fits, per role. Orchestrator: recon before the plan (several workers at once: emitters and readers of
-  a symbol, what stored logs and payloads contain, external docs), and fact questions while triaging findings.
-  Reviewer: the fact questions of a spec check ("does event X carry field Y", "all callers of Z"); `code-review`
-  already runs its own agents. Implementer: finding callers and usages before a change. QA: the whole role is a
-  scripted walk, so the session model itself becomes Sonnet.
-- Mechanism: the `Agent` tool with `subagent_type: "Explore"` and `model: "sonnet"`, several calls in one message.
-- watchbox shows such workers as `Agent: Explore` under the role and as `subwait` when they outlive the turn; no
-  change in watchbox is needed.
-- Lesson from WB-004 for the wording: a worker's report reads as confident whether right or wrong. The prompt must
-  say that a claim nobody re-checked is written down as not verified.
+Nothing is in flight. Open after this task:
+
+- Nobody has seen a fresh session spawn Sonnet workers from the new text, nor a fresh qa session run on Sonnet
+  with `effort: medium`. The first run after a restart of the role sessions is the test; if a role ignores the
+  section or over-spawns, the wording in `## Workers` is what to tune.
+- A project with its own `<project>/.claude/agents/<role>.md` does not get the change.
+- "Read-only" is a brief, not a tool limit: `Explore` workers have Bash. The prompts tell the role to say "read
+  and search only" to each worker.
+- Ideas from WB-004 left out here: step sizing by task size, a prototype before the SPEC text for state machines,
+  a facts file before design.
+
+## Outcome
+
+`harness/agents/orchestrator.md`, `reviewer.md` and `implementer.md` have a `## Workers` section: breadth work
+(finding code, collecting facts) goes to parallel Sonnet `Explore` workers; their answer is a lead the role
+re-opens itself; what was not re-checked is written as not verified; workers are told to read and search only.
+`qa.md` runs on Sonnet. `harness/README.md` has a line on models. Commit `e21fb21`.
+
+Left out: the frontmatter models of the other three roles; the launcher; watchbox code and config.
+
+Verified by nobody: the behaviour of a fresh session with these prompts.
