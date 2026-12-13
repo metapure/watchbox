@@ -59,6 +59,13 @@ only once committed.
 `package.json` and dependencies. It is not part of watchbox: the zero-dependency rule below does not apply to it,
 watchbox code never imports from it, and it is not edited here (changes go upstream and are re-vendored).
 
+## Harness
+
+`harness/` holds the launcher and the four role prompts of the flow watchbox visualizes (`harness/README.md`).
+They are installed as links into `~/.claude/agents` and `~/.local/bin`, so an edit here changes how every new
+session on this machine behaves. The prompts and `watchbox.config.json` share a contract (paths, markers, session
+names): change both sides in one step. watchbox code never reads `harness/`.
+
 ## Hard constraints
 
 - Privacy (SPEC section 8): never persist `tool_input.content`, `new_string`, `tool_response`, Bash command text or

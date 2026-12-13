@@ -5,6 +5,8 @@ whom, what each agent is doing, tokens and turn durations. Spec: `SPEC.md`.
 
 Node.js 22+, no dependencies, no build step.
 
+The launcher and role prompts for the sessions it watches are in `harness/` (`harness/README.md`).
+
 ```
 node bin/watchbox.js serve                      # http://127.0.0.1:7777, data in ~/.watchbox
 node bin/watchbox.js serve --demo --speed 20    # demo scenario through the same pipeline, data in ~/.watchbox/demo

@@ -1,0 +1,144 @@
+#!/bin/zsh
+# harness: start the orchestrator / implementer / reviewer sessions and a watchbox instance for the project
+# in the current directory. Each project gets its own watchbox port and data dir, and session names prefixed
+# with the project name, so several projects can run at once.
+#
+#   harness [--qa] [--print]   start watchbox, install hooks, open the sessions (Warp tabs)
+#   harness run <role>         start one session in this terminal (orchestrator|implementer|reviewer|qa)
+#   harness status             port, data dir, whether the server is up
+#   harness stop               stop this project's watchbox server (hooks stay; they fail silently)
+#   harness uninstall          remove watchbox hooks from this project
+
+set -e
+
+# This script lives in <watchbox>/harness/bin; :A resolves the symlink that install.sh puts on PATH.
+WATCHBOX_HOME=${WATCHBOX_HOME:-${0:A:h:h:h}}
+WB="$WATCHBOX_HOME/bin/watchbox.js"
+ROLES=(orchestrator implementer reviewer)
+
+root=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+proj=$(basename "$root" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//')
+data="$HOME/.watchbox/projects/$proj"
+settings="$root/.claude/settings.local.json"
+
+die() { print -u2 "harness: $*"; exit 1; }
+listening() { lsof -nP -iTCP:"$1" -sTCP:LISTEN >/dev/null 2>&1; }
+
+# Port: the one already in this project's hooks, else the one saved for it, else the first free from 7778.
+pick_port() {
+  local p
+  if [[ -f $settings ]]; then
+    p=$(grep -oE "127\.0\.0\.1:[0-9]+/hook\?src=watchbox" "$settings" | head -1 | grep -oE ':[0-9]+' | tr -d ':')
+    [[ -n $p ]] && { print $p; return; }
+  fi
+  [[ -f $data/port ]] && { cat "$data/port"; return; }
+  local taken; taken=$(cat $HOME/.watchbox/projects/*/port(N) /dev/null 2>/dev/null || true)
+  for p in {7778..7878}; do
+    print -- "$taken" | grep -qx "$p" && continue
+    listening $p || { print $p; return; }
+  done
+  die "no free port in 7778-7878"
+}
+
+write_config() {
+  [[ -f $data/watchbox.config.json ]] && return
+  cat > "$data/watchbox.config.json" <<EOF
+{
+  "roles": [
+    { "id": "orchestrator", "match": { "agentType": ["orchestrator", "self-orchestrator"], "sessionName": ["orchestrator", "self-orchestrator", "$proj-orchestrator"] }, "color": "#8ab4ff" },
+    { "id": "implementer",  "match": { "agentType": "implementer", "sessionName": ["implementer", "$proj-implementer"] }, "color": "#6ee7a0" },
+    { "id": "reviewer",     "match": { "agentType": "reviewer",    "sessionName": ["reviewer", "$proj-reviewer"] }, "color": "#fde68a" },
+    { "id": "qa",           "match": { "agentType": "qa",          "sessionName": ["qa", "$proj-qa"] }, "color": "#f9a8d4", "optional": true }
+  ]
+}
+EOF
+}
+
+run_role() {
+  local role=$1
+  [[ " orchestrator implementer reviewer qa " == *" $role "* ]] || die "unknown role: $role"
+  local note="Launch note: the sessions of this harness are named $proj-orchestrator, $proj-implementer, $proj-reviewer and $proj-qa. Use exactly these names as the \`to\` of SendMessage, never the plain role names: other projects on this machine run sessions with the plain names."
+  local extra=()
+  [[ $role == qa ]] && extra=(--chrome)
+  cd "$root"
+  exec claude --agent "$role" --name "$proj-$role" --append-system-prompt "$note" $extra
+}
+
+cmd=up; qa=0; print_only=0
+while (( $# )); do
+  case $1 in
+    run) shift; run_role "${1:?role}" ;;
+    status|stop|uninstall) cmd=$1 ;;
+    --qa) qa=1 ;;
+    --print) print_only=1 ;;
+    -h|--help) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) die "unknown argument: $1" ;;
+  esac
+  shift
+done
+
+[[ -f $WB ]] || die "watchbox not found at $WATCHBOX_HOME (set WATCHBOX_HOME)"
+
+case $cmd in
+  status)
+    port=$(pick_port)
+    print "project: $proj ($root)"
+    print "data:    $data"
+    print "url:     http://127.0.0.1:$port  ($(listening $port && print up || print down))"
+    exit 0 ;;
+  stop)
+    [[ -f $data/pid ]] && kill "$(cat $data/pid)" 2>/dev/null && print "stopped watchbox for $proj" || print "no server started by harness for $proj"
+    rm -f "$data/pid"; exit 0 ;;
+  uninstall)
+    node "$WB" uninstall "$root"; exit 0 ;;
+esac
+
+mkdir -p "$data"
+port=$(pick_port)
+print $port > "$data/port"
+write_config
+
+if listening $port; then
+  print "watchbox already up on $port"
+else
+  nohup node "$WB" serve --port $port --data-dir "$data" > "$data/server.log" 2>&1 &
+  print $! > "$data/pid"
+  print "watchbox started: http://127.0.0.1:$port (log: $data/server.log)"
+fi
+node "$WB" install "$root" --port $port
+
+(( qa )) && ROLES+=(qa)
+
+if (( print_only )) || [[ $TERM_PROGRAM != WarpTerminal ]]; then
+  print "\nRun each in its own terminal, in $root:"
+  for r in $ROLES; do print "  harness run $r"; done
+  print "\nDashboard: http://127.0.0.1:$port"
+  exit 0
+fi
+
+# Warp launch configuration: one window, one tab per role.
+colors=(blue green yellow magenta)
+lc="$HOME/.warp/launch_configurations/harness-$proj.yaml"
+mkdir -p "${lc:h}"
+{
+  print -- "---"
+  print -- "name: harness-$proj"
+  print -- "windows:"
+  print -- "  - tabs:"
+  i=1
+  for r in $ROLES; do
+    print -- "      - title: $proj-$r"
+    print -- "        color: ${colors[$i]}"
+    print -- "        layout:"
+    print -- "          cwd: \"$root\""
+    print -- "          commands:"
+    print -- "            - exec: harness run $r"
+    (( i++ ))
+  done
+} > "$lc"
+
+# Warp resolves a launch configuration by its name; a file path after launch/ is ignored.
+open "warp://launch/harness-$proj"
+open "http://127.0.0.1:$port"
+print "opened Warp tabs for: $ROLES (launch config: $lc)"
+print "if no tabs appeared, run: harness --print"

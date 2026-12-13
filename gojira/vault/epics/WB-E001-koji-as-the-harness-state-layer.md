@@ -4,7 +4,7 @@ aliases:
   - WB-E001
 title: Koji as the harness state layer
 domain: WB
-status: active
+status: done
 created: '2026-12-12'
 ---
 
@@ -28,6 +28,7 @@ koji holds the signal of harness work: ticket descriptions, the step list, choic
 - [[WB-016-what-gets-committed-to-the-vault-specs-and-outcome|What gets committed to the vault: specs and outcome only, or reports and reviews too?]] (WB-016) — Only signal: the ticket body (description, step list with shas, decisions, outcome) and knowledge entries for choices wo…
 - [[WB-020-pilot-orchestrator-prompt-steps-as-koji-child-task|Pilot orchestrator prompt: steps as koji child tasks]] (WB-020) — Written as a project-local file, .claude/agents/orchestrator.md (not committed: .claude is ignored). Differences from th…
 - [[WB-021-pilot-run-of-one-small-ticket-on-the-koji-backed-o|Pilot run of one small ticket on the koji-backed orchestrator]] (WB-021) — Passed on WB-002, step 01 (commit ee1b8dd), 2026-12-13. The plan went into the koji ticket and INDEX.md was never touche…
+- [[WB-023-roll-out-implementer-reviewer-qa-prompts-generic-a|Roll out: implementer, reviewer, qa prompts, generic agent files, project copies]] (WB-023) — Done 2026-12-13. Generic orchestrator prompt replaced with the piloted one, generalized: koji when the project has gojir…
 
 ## Not yet specified
 
