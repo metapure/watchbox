@@ -3,6 +3,17 @@
 Local visualizer for three parallel Claude Code sessions (orchestrator, implementer, reviewer): who handed what to
 whom, what each agent is doing, tokens and turn durations. Spec: `SPEC.md`.
 
+![The graph: who handed what to whom, and what each session is doing right now](docs/screenshot-graph.png)
+
+<details>
+<summary>Agent cards, timeline with tokens per minute, and a ticket broken down by step phases</summary>
+
+![Agent cards, the timeline and the ticket view](docs/screenshot-panels.png)
+
+</details>
+
+Both pictures are the built-in demo (`serve --demo`): synthetic data, no real project.
+
 Node.js 22+, no dependencies, no build step.
 
 The launcher and role prompts for the sessions it watches are in `harness/` (`harness/README.md`).
