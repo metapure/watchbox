@@ -60,5 +60,6 @@ tests updated; 129 tests.
 
 Left out: a sound per reason, volume, a check that the sound name exists.
 
-Verified by nobody: a real sound on screen. The human hears it after restarting the server.
+Heard by the human on 2026-12-13: after a restart of the live server, a question from the orchestrator raised a
+notification with the `Glass` sound, through real hooks. Not checked on screen: `sound: ""` staying silent.
 
