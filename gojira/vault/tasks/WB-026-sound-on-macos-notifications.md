@@ -4,7 +4,7 @@ aliases:
   - WB-026
 title: Sound on macOS notifications
 type: story
-status: in-progress
+status: review
 domain: WB
 assignee: ''
 sprint: ''
@@ -13,7 +13,7 @@ points: 0
 blocked_by: []
 tags:
   - domain/WB
-  - status/in-progress
+  - status/review
   - type/story
 created: '2026-12-13'
 updated: '2026-12-13'
@@ -40,7 +40,7 @@ system output was not muted (alert volume 100). `src/alerts.js` `SCRIPT` has no 
 
 | # | Step | One line | QA | State |
 |---|---|---|---|---|
-| 01 | `01-sound` | `alerts.sound` in the config (default `Glass`, empty = silent), passed to `osascript` as argv; SPEC 2.6, 6.7, 9, README, tests. | no | accepted |
+| 01 | `01-sound` | `alerts.sound` in the config (default `Glass`, empty = silent), passed to `osascript` as argv; SPEC 2.6, 6.7, 9, README, tests. | no | committed 79ad5f3 |
 
 ## Decisions
 
@@ -49,7 +49,16 @@ system output was not muted (alert volume 100). `src/alerts.js` `SCRIPT` has no 
 
 ## To continue
 
-The human hears the sound only after the watchbox server on port 7778 is restarted with the new code.
+Nothing is in flight. A running watchbox server keeps the old silent script until it is restarted.
 
 ## Outcome
+
+Built, as part of M7 (SPEC 2.6, 6.7, 9), commit `79ad5f3`: config key `alerts.sound`, default `Glass`. The name
+reaches `osascript` as a third argument of a second constant script with `sound name`; `""`, `false` or another
+non-string keeps the old script and silence; a user config without the key still gets `Glass`. SPEC, README and
+tests updated; 129 tests.
+
+Left out: a sound per reason, volume, a check that the sound name exists.
+
+Verified by nobody: a real sound on screen. The human hears it after restarting the server.
 
