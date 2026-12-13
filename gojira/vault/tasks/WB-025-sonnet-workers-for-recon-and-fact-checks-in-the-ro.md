@@ -4,7 +4,7 @@ aliases:
   - WB-025
 title: Sonnet workers for recon and fact checks in the role prompts
 type: chore
-status: review
+status: done
 domain: WB
 assignee: ''
 sprint: ''
@@ -13,7 +13,7 @@ points: 0
 blocked_by: []
 tags:
   - domain/WB
-  - status/review
+  - status/done
   - type/chore
 created: '2026-12-13'
 updated: '2026-12-13'
@@ -55,9 +55,6 @@ step, the same care in what gets decided.
 
 Nothing is in flight. Open after this task:
 
-- Nobody has seen a fresh session spawn Sonnet workers from the new text, nor a fresh qa session run on Sonnet
-  with `effort: medium`. The first run after a restart of the role sessions is the test; if a role ignores the
-  section or over-spawns, the wording in `## Workers` is what to tune.
 - A project with its own `<project>/.claude/agents/<role>.md` does not get the change.
 - "Read-only" is a brief, not a tool limit: `Explore` workers have Bash. The prompts tell the role to say "read
   and search only" to each worker.
@@ -73,4 +70,9 @@ re-opens itself; what was not re-checked is written as not verified; workers are
 
 Left out: the frontmatter models of the other three roles; the launcher; watchbox code and config.
 
-Verified by nobody: the behaviour of a fresh session with these prompts.
+Checked on 2026-12-13 in fresh sessions after a harness restart, on read-only recon questions: the reviewer (3),
+the implementer (2) and the orchestrator (1) started `Explore` workers on `claude-sonnet-5-5` (watchbox event log);
+the reviewer and the orchestrator re-opened the cited places and marked the rest as not verified. qa runs on
+Sonnet with effort medium (the human's word; the session itself sees the effort only as a number).
+
+Not seen: whether the implementer re-opened its workers' leads; a role over-spawning on a large task.

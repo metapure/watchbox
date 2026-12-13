@@ -4,7 +4,7 @@ aliases:
   - WB-004
 title: '"Needs you" alerts'
 type: story
-status: review
+status: done
 domain: WB
 assignee: ''
 sprint: ''
@@ -13,7 +13,7 @@ points: 0
 blocked_by: []
 tags:
   - domain/WB
-  - status/review
+  - status/done
   - type/story
 created: '2026-12-12'
 updated: '2026-12-13'
@@ -106,5 +106,8 @@ Left out: the two-fix-round trigger from the description; a click that opens wat
 Seen by the human: the header with a long name in the demo; one test notification in Notification Center with the
 Script Editor icon.
 
-Verified by nobody: a notification raised by real hooks through a live server; `replay` and live mode of the
-header in a browser; the live facts listed under "To continue".
+Checked live by the human on 2026-12-13, after a restart of the harness sessions: notifications raised by real
+hooks through the live server (a question from qa, turn ends of roles). Sound was missing and came with WB-026.
+
+Verified by nobody: `replay` and live mode of the header in a browser; the live facts listed under "To continue"
+(a subagent's `agent_id`, the **[не проверено]** mark in SPEC 6.7). Closed by the human with these left open.

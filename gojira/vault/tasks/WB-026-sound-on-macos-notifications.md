@@ -4,7 +4,7 @@ aliases:
   - WB-026
 title: Sound on macOS notifications
 type: story
-status: review
+status: done
 domain: WB
 assignee: ''
 sprint: ''
@@ -13,7 +13,7 @@ points: 0
 blocked_by: []
 tags:
   - domain/WB
-  - status/review
+  - status/done
   - type/story
 created: '2026-12-13'
 updated: '2026-12-13'

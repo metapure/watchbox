@@ -4,7 +4,7 @@ aliases:
   - WB-024
 title: Harness launcher and role prompts live in the repo
 type: chore
-status: review
+status: done
 domain: WB
 assignee: ''
 sprint: ''
@@ -13,7 +13,7 @@ points: 0
 blocked_by: []
 tags:
   - domain/WB
-  - status/review
+  - status/done
   - type/chore
 created: '2026-12-13'
 updated: '2026-12-13'
@@ -40,4 +40,4 @@ The harness (launcher and role prompts) has a home in git, so it can be shared, 
 ## Outcome
 
 Built as above. Not verified: `harness` opening Warp tabs through the link on a second machine; `install.sh` on
-Linux.
+Linux. The human will not test Linux (2026-12-13); closed with both left unverified.
