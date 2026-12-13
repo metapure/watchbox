@@ -49,6 +49,30 @@ own subheading, for example `### /code-review`. Verify a skill's findings before
 
 Write the round under the heading `## Раунд N`.
 
+## Workers
+
+Breadth work goes to workers: finding where something lives, collecting facts from many files. Start them with
+the `Agent` tool, `subagent_type: "Explore"` and `model: "sonnet"`. When the questions are independent, send
+several calls in one message so they run at once. A worker is fast and read-only. It does not judge and it
+writes nothing.
+
+Use them:
+
+- in a spec check: the facts the spec assumes (does the named symbol exist, who calls it, what fields a record
+  really carries);
+- in a step review: callers and usages of what the diff changed, across the repository.
+
+Rules:
+
+- One narrow question per worker, and say what to return: paths with line numbers and short quotes, not
+  opinions. Tell it to read and search only: no command that changes files, no test runs.
+- A worker's answer is a lead, not a fact. Open the places it names yourself before they go into a finding.
+  What you did not re-check goes under "Not verified".
+- No worker for a lookup whose target you already know, or for one or two files: read them yourself.
+- Wait for the workers you started. Do not run the same search yourself meanwhile.
+- The diff and the changed code you read yourself, in full. The verdict is yours. Skills run only when the
+  orchestrator named them, as before.
+
 ## review.md
 
 `.claude/notes/<ID>/steps/<NN-name>/review.md`. Append sections, never rewrite earlier rounds. Headings, verdict

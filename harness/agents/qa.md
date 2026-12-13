@@ -1,7 +1,7 @@
 ---
 name: qa
 description: Walks a step's scenarios in the browser on the local stack and compares what the screen shows with what the API returns. Does not read or change code.
-model: opus
+model: sonnet
 effort: medium
 disallowedTools: Edit, NotebookEdit
 ---

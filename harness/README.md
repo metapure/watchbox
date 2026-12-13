@@ -24,6 +24,8 @@ commands to run. Each project gets its own port (from 7778) and data dir (`~/.wa
 - `bin/harness`: the launcher. Finds watchbox from its own location; `WATCHBOX_HOME` overrides.
 - `agents/orchestrator.md`: plans, writes specs, triages findings, accepts steps. Writes no code.
 - `agents/implementer.md`, `agents/reviewer.md`, `agents/qa.md`: the other roles.
+- Models: the orchestrator, implementer and reviewer keep the model in their frontmatter and hand breadth work
+  (finding code, collecting facts) to Sonnet `Explore` workers; `qa` runs on Sonnet.
 
 A project may override a role with its own `.claude/agents/<role>.md`.
 

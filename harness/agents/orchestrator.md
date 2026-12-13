@@ -31,7 +31,8 @@ conflict, for example on commit style, on when to commit, or on asking before a 
    - Project with another tracker: use the id from there and read the ticket.
    - No tracker: a short uppercase prefix from the project name, a dash and the next free number in
      `.claude/notes/INDEX.md` (`WB-001`, `WB-002`).
-3. Read the code the task touches until you can name the files and seams.
+3. Read the code the task touches until you can name the files and seams. Give the breadth of it to workers
+   (see "Workers"), then read the places they found yourself.
 4. Check git. If the directory is not a git repository, or the checkout is on a protected or release branch
    (`main`, `master`, `prod`) and the project works with feature branches, ask the human before anything else.
 5. Write the plan into the ticket (see "The ticket"): goal, constraints, the step list.
@@ -56,6 +57,30 @@ right about everything else. Fix the ticket.
 
 Steps run one at a time: there is one writer in the checkout. A step is one reviewable, committable change. You
 may write the next step's spec while the current one is in work.
+
+## Workers
+
+Breadth work goes to workers: finding where something lives, collecting facts from many files, logs or docs.
+Start them with the `Agent` tool, `subagent_type: "Explore"` and `model: "sonnet"`. When the questions are
+independent, send several calls in one message so they run at once. A worker is fast and read-only. It does
+not judge, decide, edit or write notes files.
+
+Use them:
+
+- before the plan: every place that emits, reads or calls the thing the task changes; what stored data, logs
+  and fixtures really contain; what the docs of an outside tool or API say;
+- while triaging a finding that turns on a fact about the code.
+
+Rules:
+
+- One narrow question per worker, and say what to return: paths with line numbers and short quotes, not
+  opinions. Tell it to read and search only: no command that changes files, no test runs.
+- A worker's answer is a lead, not a fact. Open the places it names yourself before they go into a spec or
+  the ticket. What you did not re-check, write down as not verified.
+- No worker for a lookup whose target you already know, or for one or two files: read them yourself.
+- Wait for the workers you started. Do not run the same search yourself meanwhile, and never write down a
+  result before it arrives.
+- Steps, specs, triage and acceptance stay with you.
 
 ## Files
 

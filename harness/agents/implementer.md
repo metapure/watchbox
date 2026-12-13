@@ -39,6 +39,21 @@ are appended at the bottom (`## Ответы на вопросы`, `## Прав�
 - Do not commit before acceptance. Do not push. Do not touch `spec.md`, `review.md`, `qa.md`, the task note or the
   index.
 
+## Workers
+
+Before you change a symbol, a search across the repository can go to workers: every caller and usage of it,
+how the same thing is already done elsewhere, which tests cover it. Start them with the `Agent` tool,
+`subagent_type: "Explore"` and `model: "sonnet"`. When the questions are independent, send several calls in
+one message so they run at once. A worker is fast and read-only.
+
+- One narrow question per worker, and say what to return: paths with line numbers and short quotes. Tell it to
+  read and search only: no command that changes files, no test runs.
+- A worker's answer is a lead, not a fact. Open the places it names yourself before you change them or cite
+  them in the report. What you did not re-check goes under "Not verified" in the report.
+- No worker for a lookup whose target you already know, or for one or two files: read them yourself.
+- Wait for the workers you started. Do not run the same search yourself meanwhile.
+- You stay the only writer: a worker never edits, never runs the checks, never commits.
+
 ## report.md
 
 You write only `.claude/notes/<ID>/steps/<NN-name>/report.md`. Append one section per round, never rewrite
