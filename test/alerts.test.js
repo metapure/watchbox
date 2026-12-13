@@ -40,6 +40,7 @@ test('text: every case of the SPEC 6.7 table; ticket and step, ticket only, none
     assert.deepEqual(got, {
       title: 'watchbox · acme-shop', body: `implementer: ${what} · TICKET-123 / 01-endpoint-x`,
       reason: ev.type === 'turn_end' ? 'turnEnd' : ev.kind === 'idle' ? 'idle' : 'input', session: 'sess0001-a',
+      loud: ev.kind !== 'idle',
     });
   }
   assert.equal(createAlerts(ON).feed(perm({ ticket: 'TICKET-123' }), state())?.body, 'implementer: ждёт разрешения · TICKET-123');
@@ -192,6 +193,69 @@ test('restart: events fed without a state raise nothing and leave the same memor
     e({ type: 'tool_end', toolUseId: 't', tool: 'Bash' }), perm({ notificationType: 'permission_prompt' }), turnEnd({ ts: T + 1 }),
   ];
   assert.deepEqual(run(restored, after).map((x) => x.reason), ['turnEnd']);
+});
+
+// Loud and quiet (SPEC 6.7): session A is the implementer whose turn ends, B is another session of the project.
+const B = 'sess0002-b';
+// Session and role go last: the event builders above fill in session A.
+const b = (/** @type {any} */ o = {}, role = 'reviewer') => ({ ...e(o), session: B, role });
+const two = (/** @type {any} */ bSession = { role: 'reviewer', project: 'acme-shop' }) =>
+  state({ sessions: { 'sess0001-a': { role: 'implementer', project: 'acme-shop' }, [B]: bSession } });
+/** Loudness of A's turn end after the given events. @param {any[]} before @param {any} [st] */
+function loudAfter(before, st = two()) {
+  const a = createAlerts(ON);
+  run(a, before, st);
+  const got = run(a, [turnStart(), turnEnd({ ts: T + 1 })], st);
+  assert.equal(got.length, 1);
+  return got[0].loud;
+}
+
+test('loud per reason: input always, a failed turn even while another role works, idle never', () => {
+  const st = two();
+  const a = createAlerts(ON);
+  run(a, [b(turnStart())], st);
+  assert.equal(a.feed(perm(), st)?.loud, true);
+  assert.equal(createAlerts(ON).feed(idle(), st)?.loud, false);
+  assert.equal(a.feed(turnEnd({ failed: true }), st)?.loud, true);
+});
+
+test('turn end: loud alone; quiet while another role of the project is in a turn; loud again after its turn end', () => {
+  assert.equal(loudAfter([]), true);
+  assert.equal(loudAfter([b(turnStart())]), false);
+  assert.equal(loudAfter([b(turnStart()), b(e({ type: 'message_sent' })), b(turnEnd())]), true);
+});
+
+test('turn end: quiet while another role runs a subagent outside a turn; loud after its subagent_stop', () => {
+  const start = b({ type: 'subagent_start', agentId: 'ag1' });
+  assert.equal(loudAfter([start]), false);
+  assert.equal(loudAfter([start, b({ type: 'subagent_stop', agentId: 'ag1' })]), true);
+});
+
+test('turn end stays loud: other project, role-less, silent role, unknown project, ended session, same role, me', () => {
+  assert.equal(loudAfter([b(turnStart())], two({ role: 'reviewer', project: 'other-shop' })), true, 'other project');
+  assert.equal(loudAfter([b(turnStart(), 'other')], two({ role: 'other', project: 'acme-shop' })), true, 'role-less');
+  // A's turn end is at T + 1: B's last event must be exactly the silence limit old.
+  assert.equal(loudAfter([b(turnStart({ ts: T + 1 - SUB_SILENCE_MS }))]), true, 'silent role');
+  assert.equal(loudAfter([b(turnStart())], state({ sessions: { 'sess0001-a': { role: 'implementer', project: 'acme-shop' } } })), true, 'unknown project');
+  assert.equal(loudAfter([b(turnStart())], state({ sessions: {} })), true, 'unknown project on both sides');
+  assert.equal(loudAfter([b(turnStart()), b({ type: 'session_end' })]), true, 'ended session');
+  assert.equal(loudAfter([b(turnStart(), 'implementer')], two({ role: 'implementer', project: 'acme-shop' })), true, 'same role');
+  const me = [b(turnStart(), 'other'), b({ type: 'note_write', path: 'TICKET-123/steps/01-x/spec.md' }, 'me')];
+  assert.equal(loudAfter(me, two({ role: 'other', project: 'acme-shop' })), true, 'me');
+});
+
+test('project from session_start alone: a restore without state, then live events', () => {
+  const a = createAlerts(ON);
+  const restore = [
+    e({ type: 'session_start', project: 'acme-shop', cwd: '/x/acme-shop' }),
+    b({ type: 'session_start', cwd: '/x/acme-shop' }),
+    b(turnStart()),
+  ];
+  for (const ev of restore) assert.equal(a.feed(ev), null);
+  const st = state({ sessions: {} });
+  assert.equal(run(a, [turnStart(), turnEnd({ ts: T + 1 })], st)[0].loud, false);
+  run(a, [b(turnEnd({ ts: T + 2 }))], st);
+  assert.equal(run(a, [turnStart({ ts: T + 3 }), turnEnd({ ts: T + 4 })], st)[0].loud, true);
 });
 
 test('two projects: each session names its own; the argument stands in; never state.project', () => {
@@ -397,6 +461,24 @@ test('attachAlerts: alerts.sound picks the sound; no key gives Glass; "" or fals
       assert.deepEqual(args.slice(0, -3), silent, JSON.stringify(v.alerts));
       assert.equal(args.at(-3), '--');
     }
+  }
+});
+
+test('attachAlerts: a loud alert plays the sound, a quiet one is the silent script', () => {
+  const script = (/** @type {string} */ tail) => ['-e', 'on run argv', '-e', `display notification (item 2 of argv) with title (item 1 of argv)${tail}`, '-e', 'end run'];
+  const cases = [
+    { o: PERMISSION, hookName: 'PermissionRequest', args: [...script(' sound name (item 3 of argv)'), '--', 'watchbox · acme-shop', 'implementer: ждёт разрешения', 'Glass'] },
+    { o: { notification_type: 'idle_prompt', message: 'Claude is waiting for your input' }, hookName: 'Notification', args: [...script(''), '--', 'watchbox · acme-shop', 'implementer: простаивает'] },
+  ];
+  for (const c of cases) {
+    const p = new Pipeline({ config: testConfig(), store: memStore() });
+    const { calls, run } = fakeRun();
+    attachAlerts({ pipeline: p, config: testConfig(), events: [], mode: 'live', platform: 'darwin', run });
+    const { hook } = project(p);
+    hook('SessionStart', { source: 'startup' });
+    hook(c.hookName, c.o);
+    assert.equal(calls.length, 1, c.hookName);
+    assert.deepEqual(calls[0].args, c.args);
   }
 });
 

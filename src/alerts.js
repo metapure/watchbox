@@ -12,9 +12,13 @@ const INPUT_KINDS = new Set(['permission', 'question', 'other']);
 
 /**
  * `waits`: open waits by opener, '' for the session itself, sub.id for its subagent; the value is the reason.
+ * `role`, `inTurn`, `lastTs` and `project` tell whether this session's role is working, for the loudness of another
+ * session's turn end (SPEC 6.7).
  * @typedef {{ lastTs: number, stopped: boolean }} Sub
- * @typedef {{ sent: boolean, waits: Map<string, string>, subs: Map<string, Sub> }} Memory
- * @typedef {{ title: string, body: string, reason: string, session: string }} Alert
+ * @typedef {{ sent: boolean, waits: Map<string, string>, subs: Map<string, Sub>, role?: string, inTurn: boolean,
+ *   lastTs: number, project?: string }} Memory
+ * `loud`: the alert plays `alerts.sound`; a quiet one is the same notification without sound.
+ * @typedef {{ title: string, body: string, reason: string, session: string, loud: boolean }} Alert
  */
 
 /**
@@ -31,7 +35,10 @@ export function createAlerts(cfg) {
   /** @param {string} id */
   const memory = (id) => {
     let m = sessions.get(id);
-    if (!m) sessions.set(id, (m = { sent: false, waits: new Map(), subs: new Map() }));
+    if (!m) {
+      m = { sent: false, waits: new Map(), subs: new Map(), inTurn: false, lastTs: -Infinity };
+      sessions.set(id, m);
+    }
     return m;
   };
 
@@ -46,6 +53,7 @@ export function createAlerts(cfg) {
     }
     if (!ev.session) return null;
     const m = memory(ev.session);
+    track(m, ev, state, project);
 
     if (ev.type === 'subagent_start') m.subs.set(ev.agentId, { lastTs: ev.ts, stopped: false });
     else if (ev.type === 'subagent_stop') {
@@ -87,10 +95,61 @@ export function createAlerts(cfg) {
     if (unattributed ? m.waits.size > 0 : m.waits.has(opener)) return null;
     m.waits.set(opener, reason);
     if (!state) return null;
-    return text(ev, reason, state, project);
+    return { ...text(ev, reason, state, project), loud: loudOf(ev, reason, sessions) };
   }
 
   return { feed };
+}
+
+/**
+ * Updated on every event, with or without a state, so a restore rebuilds it.
+ * @param {Memory} m @param {any} ev @param {any} [state] @param {string} [project]
+ */
+function track(m, ev, state, project) {
+  // The pipeline's filter for a session's own role (pipeline.js): a pool, nested or subagent event carries another
+  // role, and a human's notes edit arrives on the agent's session as 'me'.
+  if (ev.role && ev.role !== 'other' && ev.role !== 'me' && !ev.pool && !ev.sub && !ev.nested) m.role = ev.role;
+  if (ev.type === 'turn_start' && !ev.sub) m.inTurn = true;
+  if (ev.type === 'turn_end' && !ev.sub) m.inTurn = false;
+  if (typeof ev.ts === 'number') m.lastTs = Math.max(m.lastTs, ev.ts);
+  if (ev.type === 'session_start') {
+    // The same fallback as the reducer: a log written before M7 has no project, only cwd.
+    const p = ev.project || String(ev.cwd ?? '').split('/').filter(Boolean).pop();
+    if (p) m.project = p;
+  } else if (!m.project) {
+    const p = state?.sessions?.[ev.session]?.project || project;
+    if (p) m.project = p;
+  }
+}
+
+/** A lost SubagentStop must not keep a role busy for good: the same silence rule as SPEC 6.1.1. */
+const subRunning = (/** @type {Memory} */ m, /** @type {number} */ ts) =>
+  [...m.subs.values()].some((s) => !s.stopped && ts - s.lastTs < SUB_SILENCE_MS);
+
+/**
+ * Another role of the same project is in a live turn or has a running subagent. Unknown project or role on either
+ * side never counts, nor does a second session of the same role (a stale one): a missed loud alert is worse than an
+ * extra one.
+ * @param {any} ev turn_end of the session @param {Map<string, Memory>} sessions
+ */
+function otherRoleWorking(ev, sessions) {
+  const project = sessions.get(ev.session)?.project;
+  if (!project) return false;
+  for (const [id, x] of sessions) {
+    if (id === ev.session || !x.role || x.role === ev.role || x.project !== project) continue;
+    if ((x.inTurn && ev.ts - x.lastTs < SUB_SILENCE_MS) || subRunning(x, ev.ts)) return true;
+  }
+  return false;
+}
+
+/**
+ * Loud means the flow cannot go on without the human (SPEC 6.7).
+ * @param {any} ev @param {string} reason @param {Map<string, Memory>} sessions
+ */
+function loudOf(ev, reason, sessions) {
+  if (reason === 'input') return true;
+  if (reason === 'idle') return false;
+  return ev.failed ? true : !otherRoleWorking(ev, sessions);
 }
 
 /** @param {any} ev @param {Memory} m */
@@ -102,9 +161,7 @@ function reasonOf(ev, m) {
   }
   if (ev.type === 'turn_end' && !ev.sub && ev.role !== 'other') {
     if (ev.failed) return 'turnEnd';
-    // A lost SubagentStop must not silence the role for good: the same silence rule as SPEC 6.1.1.
-    const running = [...m.subs.values()].some((s) => !s.stopped && ev.ts - s.lastTs < SUB_SILENCE_MS);
-    return m.sent || running ? null : 'turnEnd';
+    return m.sent || subRunning(m, ev.ts) ? null : 'turnEnd';
   }
   return null;
 }
@@ -113,7 +170,7 @@ function reasonOf(ev, m) {
  * Only project, role or role-less label, ticket, step and the case string: nothing from prompts, messages or
  * commands (SPEC 8).
  * @param {any} ev @param {string} reason @param {any} state @param {string} [project]
- * @returns {Alert}
+ * @returns {Omit<Alert, 'loud'>}
  */
 function text(ev, reason, state, project) {
   // The session's own project, never state.project: with two projects on one server that may be the other one.
@@ -174,7 +231,7 @@ export function attachAlerts({ pipeline, config, events, mode, platform = proces
       // A session whose SessionStart the server never saw still has its project root from any hook's cwd.
       const fallback = path.basename(pipeline.sessions.get(ev.session)?.cwd ?? '') || undefined;
       const alert = alerts.feed(ev, pipeline.state, fallback);
-      if (alert) notify(alert, run, sound);
+      if (alert) notify(alert, run, alert.loud ? sound : '');
     } catch {
       // Notifications are best effort.
     }
