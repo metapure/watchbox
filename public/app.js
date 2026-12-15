@@ -334,7 +334,7 @@ function renderGraph() {
 /** Mark before the status, on a node and on a chip. @param {string} status */
 function statusLead(status) {
   if (status === 'working') return '<span class="spin"></span>';
-  if (status === 'subwait') return '<span class="spin sub"></span>';
+  if (status === 'subwait' || status === 'bgwait') return '<span class="spin sub"></span>';
   return status === 'idle' ? '<span class="dot"></span>' : '⚠';
 }
 

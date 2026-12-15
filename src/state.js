@@ -53,6 +53,10 @@ function newAgent(role) {
     turnEndTs: null,
     /** @type {number | null} start of the running wait for a subagent (SPEC 6.1.1) */
     subWaitTs: null,
+    /** @type {{ shell?: number, monitor?: number } | null} background tasks running at the last turn end (SPEC 6.1.2) */
+    bg: null,
+    /** @type {number | null} start of the running wait for background tasks (SPEC 6.1.2) */
+    bgWaitTs: null,
     tool: null,
     skill: null,
     /** @type {{ id: string, type: string, startTs: number, lastTs: number }[]} running subagents, outside the pool */
@@ -126,15 +130,17 @@ export function aliveSubs(agent, now) {
 }
 
 /**
- * Status to show at `now` (SPEC 6.1.1). The stored one knows nothing of the silence rule: `reduce` has no clock.
- * @param {any} agent @param {number} now @returns {'working' | 'needs_input' | 'subwait' | 'idle'}
+ * Status to show at `now` (SPEC 6.1.1, 6.1.2). The stored one knows nothing of the silence rule: `reduce` has no
+ * clock. A background command has no silence rule: it sends no events while it runs.
+ * @param {any} agent @param {number} now @returns {'working' | 'needs_input' | 'subwait' | 'bgwait' | 'idle'}
  */
 export function agentStatus(agent, now) {
   if (!agent) return 'idle';
   if (agent.status !== 'idle') return agent.status;
   // A pool role has no turn_end: its turn is the pool run, so there is nothing to wait after.
   if (agent.pool) return 'idle';
-  return aliveSubs(agent, now).length ? 'subwait' : 'idle';
+  if (aliveSubs(agent, now).length) return 'subwait';
+  return agent.bg ? 'bgwait' : 'idle';
 }
 
 /**
@@ -148,8 +154,22 @@ export function subWaitStart(agent, now) {
 }
 
 /**
+ * Start of the running wait for background tasks, null when the role is not in it (SPEC 6.1.2).
+ * @param {any} agent @param {number} now @returns {number | null}
+ */
+export function bgWaitStart(agent, now) {
+  if (agentStatus(agent, now) !== 'bgwait') return null;
+  return agent.bgWaitTs ?? null;
+}
+
+/**
  * One wait of a role, running or finished (SPEC 6.1.1). `cap`: when the role left the wait, null while it lasts.
  * @typedef {{ start: number, cap: number | null, subs: Record<string, { type: string, lastTs: number, stopTs: number | null }> }} WaitSpan
+ */
+
+/**
+ * One wait of a role for its background tasks (SPEC 6.1.2). `end`: null while it lasts, the caller uses now.
+ * @typedef {{ start: number, end: number | null, bg: { shell?: number, monitor?: number } }} BgSpan
  */
 
 const WAIT_EVENTS = new Set(['session_start', 'session_end', 'turn_start', 'turn_end', 'subagent_start', 'subagent_stop']);
@@ -164,6 +184,10 @@ export function createWaitTracker() {
   const all = new Map();
   /** @type {Map<string, WaitSpan>} */
   const open = new Map();
+  /** @type {Map<string, BgSpan[]>} */
+  const bgAll = new Map();
+  /** @type {Map<string, BgSpan>} */
+  const bgOpen = new Map();
 
   /** @param {any} ev */
   function push(ev) {
@@ -174,7 +198,7 @@ export function createWaitTracker() {
     // Ids, types and times only: the private state must stay small and hold no content (SPEC 8).
     reduce(shadow, {
       type: structural ? ev.type : 'sub', ts: ev.ts, role: ev.role, session: ev.session, pool: ev.pool, sub: ev.sub,
-      agentId: ev.agentId, agentType: ev.agentType, continued: ev.continued,
+      agentId: ev.agentId, agentType: ev.agentType, continued: ev.continued, bg: ev.bg,
     });
     // Finished spans too: a subagent that outlives the cap must not make its bar shrink later.
     for (const span of all.get(key) ?? []) {
@@ -199,9 +223,28 @@ export function createWaitTracker() {
     }
     // What is in the list is running: a subagent started again loses its old stop.
     if (span) for (const s of a.subs) span.subs[s.id] = { type: s.type, lastTs: s.lastTs, stopTs: null };
+
+    // A new bgWaitTs is a new wait: a turn_end with tasks during a wait closes the old span at its ts.
+    const bgStart = a.pool ? null : a.bgWaitTs;
+    let bgSpan = bgOpen.get(key);
+    if (bgSpan && bgStart !== bgSpan.start) {
+      bgSpan.end = ev.ts;
+      bgOpen.delete(key);
+      bgSpan = undefined;
+    }
+    if (!bgSpan && bgStart !== null) {
+      bgSpan = { start: bgStart, end: null, bg: { ...a.bg } };
+      bgOpen.set(key, bgSpan);
+      if (!bgAll.has(key)) bgAll.set(key, []);
+      bgAll.get(key)?.push(bgSpan);
+    }
   }
 
-  return { push, spans: (/** @type {string} */ role) => all.get(role) ?? [] };
+  return {
+    push,
+    spans: (/** @type {string} */ role) => all.get(role) ?? [],
+    bgSpans: (/** @type {string} */ role) => bgAll.get(role) ?? [],
+  };
 }
 
 /**
@@ -389,13 +432,13 @@ export function reduce(state, ev) {
       else state.hidden = {};
       break;
     case 'session_end':
-      if (a) Object.assign(a, { status: 'idle', turnStartTs: null, tool: null, needsKind: null, subs: [], subWaitTs: null });
+      if (a) Object.assign(a, { status: 'idle', turnStartTs: null, tool: null, needsKind: null, subs: [], subWaitTs: null, bg: null, bgWaitTs: null });
       break;
     case 'turn_start':
       if (!a) break;
       // Lost stops must not pile up in the state.
       a.subs = a.subs.filter((/** @type {any} */ s) => ev.ts - s.lastTs < SUB_SILENCE_MS);
-      if (!ev.continued) Object.assign(a, { status: 'working', turnStartTs: ev.ts, subWaitTs: null, needsKind: null });
+      if (!ev.continued) Object.assign(a, { status: 'working', turnStartTs: ev.ts, subWaitTs: null, needsKind: null, bg: null, bgWaitTs: null });
       if (ev.origin === 'me') {
         upsertHandoff(state, {
           handoffId: ev.id, from: 'me', to: key, channel: 'prompt', sentTs: ev.ts, deliveredTs: ev.ts,
@@ -413,6 +456,8 @@ export function reduce(state, ev) {
         addToStep(state, ev, 'ms', ev.durationMs);
       }
       Object.assign(a, { status: 'idle', turnStartTs: null, turnEndTs: ev.ts, subWaitTs: a.subs.length ? ev.ts : null, tool: null, skill: null, needsKind: null });
+      // A subagent's turn end says nothing about the session's own background tasks.
+      if (!ev.sub) Object.assign(a, { bg: ev.bg ?? null, bgWaitTs: ev.bg ? ev.ts : null });
       break;
     case 'tool_start':
       if (!a || (ev.sub && !ev.pool)) break;

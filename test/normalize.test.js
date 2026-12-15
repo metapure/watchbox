@@ -89,3 +89,49 @@ test('a message mixed into a running turn continues it: duration counts from the
   assert.equal(second.deliveries.length, 1);
   assert.equal(run({ hook_event_name: 'Stop' }, s, 9000).events[0].durationMs, 8000);
 });
+
+// Background tasks at a turn end (SPEC 6.1.2): only counts by the two literal types leave normalize.
+const task = (/** @type {any} */ o) => ({ id: 'b0000001', description: 'd', command: 'c', status: 'running', ...o });
+const stopBg = (/** @type {any} */ tasks, name = 'Stop', o = {}) => run({ hook_event_name: name, background_tasks: tasks, ...o }).events[0];
+
+test('bg: running shells and monitors counted by type; other types, other statuses and non-objects skipped', () => {
+  const tasks = [
+    task({ type: 'shell' }), task({ type: 'shell' }), task({ type: 'monitor' }), task({ type: 'subagent' }),
+    task({ type: 'shell', status: 'done' }), 'b0000002', null,
+  ];
+  assert.deepEqual(stopBg(tasks).bg, { shell: 2, monitor: 1 });
+  assert.deepEqual(stopBg([task({ type: 'monitor' })]).bg, { monitor: 1 });
+});
+
+test('bg: absent for an empty list, a missing field and a non-array', () => {
+  assert.equal(stopBg([]).bg, undefined);
+  assert.equal(run({ hook_event_name: 'Stop' }).events[0].bg, undefined);
+  assert.equal(stopBg({ shell: 1 }).bg, undefined);
+  assert.equal(stopBg('shell').bg, undefined);
+});
+
+test('bg: StopFailure reads the same and stays failed', () => {
+  const e = stopBg([task({ type: 'shell' })], 'StopFailure');
+  assert.deepEqual(e.bg, { shell: 1 });
+  assert.equal(e.failed, true);
+});
+
+test('bg: not read for a subagent Stop nor from SubagentStop', () => {
+  const tasks = [task({ type: 'shell' })];
+  assert.equal(stopBg(tasks, 'Stop', { agent_id: 'a1', agent_type: 'Explore' }).bg, undefined);
+  const { events } = run({ hook_event_name: 'SubagentStop', agent_id: 'a1', agent_type: 'Explore', background_tasks: tasks });
+  assert.ok(events.length > 0);
+  for (const e of events) assert.ok(!('bg' in e), JSON.stringify(e));
+});
+
+test('privacy: ids, descriptions, commands and unknown types of background tasks and the last reply never leave normalize', () => {
+  const tasks = [
+    task({ type: 'shell', id: MARK, description: MARK, command: `sleep 1 # ${MARK}` }),
+    task({ type: MARK }),
+  ];
+  for (const name of ['Stop', 'StopFailure']) {
+    const { events } = run({ hook_event_name: name, background_tasks: tasks, last_assistant_message: MARK });
+    assert.ok(!JSON.stringify(events).includes(MARK), name);
+    assert.deepEqual(events[0].bg, { shell: 1 });
+  }
+});

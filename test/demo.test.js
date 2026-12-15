@@ -103,3 +103,21 @@ test('demo scenario: handoffs, statuses, privacy, restart', async () => {
   // The page header names the demo project (SPEC 6).
   assert.equal(p.state.project, 'demo');
 });
+
+test('privacy through the Pipeline: background task fields and the last reply never reach events.jsonl', () => {
+  const marker = 'BG_TASK_MARKER_7';
+  const dir = tmpDir();
+  const p = new Pipeline({ config: testConfig(), store: new Store(dir), speed: Infinity });
+  const base = { session_id: 'sess-bg-1', cwd: dir };
+  p.hook({ ...base, hook_event_name: 'UserPromptSubmit', prompt: 'implement endpoint X' });
+  p.hook({
+    ...base, hook_event_name: 'Stop', last_assistant_message: marker,
+    background_tasks: [
+      { id: marker, type: 'shell', status: 'running', description: marker, command: `sleep 1 # ${marker}` },
+      { id: 'b0000002', type: marker, status: 'running', description: 'd', command: 'c' },
+    ],
+  });
+  const text = fs.readFileSync(path.join(dir, 'events.jsonl'), 'utf8');
+  assert.ok(text.includes('"bg":{"shell":1}'), text);
+  assert.ok(!text.includes(marker));
+});

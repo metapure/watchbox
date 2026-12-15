@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
+import S from '../public/strings.js';
 import { attachAlerts, createAlerts, notify } from '../src/alerts.js';
 import { loadConfig } from '../src/config.js';
 import { Pipeline } from '../src/pipeline.js';
@@ -613,4 +614,43 @@ test('privacy at the process boundary: no prompt, command, file content, tool ou
   hook('Stop', {});
   assert.equal(calls.length, 2);
   for (const c of calls) for (const a of c.args) assert.ok(!a.includes(A) && !a.includes(B), a);
+});
+
+// A turn end with background commands still running (SPEC 6.1.2, 6.7): quiet, its own text.
+const BG = { shell: 1 };
+const bgText = `implementer: ${S.alerts.what.turnEndBg}`;
+
+test('bg: a turn end with bg alerts once, quiet, with its own text, even with no other role working', () => {
+  const got = run(createAlerts(ON), [turnStart(), turnEnd({ bg: BG })], two());
+  assert.equal(got.length, 1);
+  assert.equal(got[0].loud, false);
+  assert.ok(got[0].body.endsWith(S.alerts.what.turnEndBg), got[0].body);
+  assert.equal(got[0].body, bgText);
+});
+
+test('bg: a failed turn with bg is loud with the failed text', () => {
+  const got = run(createAlerts(ON), [turnStart(), turnEnd({ bg: BG, failed: true })], two());
+  assert.deepEqual(got.map((x) => [x.loud, x.body]), [[true, `implementer: ${S.alerts.what.failed}`]]);
+});
+
+test('bg: a turn with a message sent or a running subagent stays silent, as without bg', () => {
+  assert.equal(run(createAlerts(ON), [turnStart(), e({ type: 'message_sent' }), turnEnd({ bg: BG })]).length, 0);
+  const start = e({ type: 'subagent_start', agentId: 'ag1', agentType: 'Explore' });
+  assert.equal(run(createAlerts(ON), [turnStart(), start, turnEnd({ ts: T + 1, bg: BG })]).length, 0);
+});
+
+test('bg: a role waiting for its command does not make another role quiet', () => {
+  const st = two();
+  const a = createAlerts(ON);
+  run(a, [b(turnStart()), b(turnEnd({ bg: BG }))], st);
+  const got = run(a, [turnStart({ ts: T + 1 }), turnEnd({ ts: T + 2 })], st);
+  assert.deepEqual(got.map((x) => x.loud), [true]);
+});
+
+test('bg: after a restart the turn end with bg gives the same alert', () => {
+  const live = run(createAlerts(ON), [turnStart(), turnEnd({ bg: BG })], two());
+  const restored = createAlerts(ON);
+  assert.equal(restored.feed(turnStart()), null);
+  const got = restored.feed(turnEnd({ bg: BG }), two());
+  assert.deepEqual([got?.loud, got?.body], [live[0].loud, live[0].body]);
 });

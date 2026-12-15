@@ -20,6 +20,7 @@ export default {
     idle: 'свободен',
     needs_input: 'ждёт ответа',
     subwait: 'ждёт сабагента',
+    bgwait: 'ждёт команду',
   },
   needsKind: {
     permission: 'нужно разрешение',
@@ -158,6 +159,7 @@ export default {
       question: 'задал вопрос',
       other: 'ждёт ответа',
       turnEnd: 'закончил ход, ждёт вас',
+      turnEndBg: 'закончил ход, ждёт команду',
       failed: 'ход оборвался ошибкой',
       idle: 'простаивает',
     },

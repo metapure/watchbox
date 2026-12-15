@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  agentStatus, aliveSubs, createState, createWaitTracker, reduce, subEnd, subWaitStart, SUB_SILENCE_MS, waitEnd,
+  agentStatus, aliveSubs, bgWaitStart, createState, createWaitTracker, reduce, subEnd, subWaitStart, SUB_SILENCE_MS,
+  waitEnd,
 } from '../src/state.js';
 
 const roles = [{ id: 'orchestrator' }, { id: 'implementer' }, { id: 'reviewer' }];
@@ -390,4 +391,120 @@ test('project: from the event, else the folder of cwd; the latest start wins, a 
   reduce(s, ev({ type: 'session_start', session: 'p', pool: true, project: 'pool-proj' }));
   assert.equal(s.project, 'pool-proj');
   assert.equal(s.sessions.p, undefined);
+});
+
+// Waiting for background commands (SPEC 6.1.2).
+const BG = { shell: 1, monitor: 1 };
+/** A turn that ends at 3000 with a shell and a monitor still running. */
+const bgTurn = [{ type: 'turn_start', ts: 1000, origin: 'message' }, { type: 'turn_end', ts: 3000, durationMs: 2000, bg: BG }];
+const H24 = 24 * 60 * 60 * 1000;
+
+test('bgwait: a turn end with bg waits from its ts; the wait is not a turn', () => {
+  const a = run(bgTurn).agents.implementer;
+  assert.equal(a.status, 'idle');
+  assert.equal(agentStatus(a, 3000), 'bgwait');
+  assert.equal(a.bgWaitTs, 3000);
+  assert.equal(bgWaitStart(a, 3000), 3000);
+  assert.deepEqual(a.bg, BG);
+  const plain = run(bgTurn.map(({ bg, ...e }) => e)).agents.implementer;
+  assert.deepEqual(a.turns, plain.turns);
+  assert.equal(agentStatus(plain, 3000), 'idle');
+  assert.equal(bgWaitStart(plain, 3000), null);
+});
+
+test('bgwait: no time limit, still waiting a day later with no event', () => {
+  const a = run(bgTurn).agents.implementer;
+  assert.equal(agentStatus(a, 3000 + H24), 'bgwait');
+  assert.equal(bgWaitStart(a, 3000 + H24), 3000);
+});
+
+test('bgwait: ended by turn_start, session_end, a turn_end without bg; kept by continued, session_start, a subagent turn_end', () => {
+  const after = (/** @type {any} */ e) => run([...bgTurn, e]).agents.implementer;
+  const cleared = (/** @type {any} */ a) => a.bg === null && a.bgWaitTs === null;
+  assert.ok(cleared(after({ type: 'turn_start', ts: 4000, origin: 'task' })));
+  assert.ok(!cleared(after({ type: 'turn_start', ts: 4000, origin: 'message', continued: true })));
+  assert.ok(!cleared(after({ type: 'session_start', ts: 4000, source: 'resume' })));
+  assert.ok(cleared(after({ type: 'session_end', ts: 4000 })));
+  assert.ok(cleared(after({ type: 'turn_end', ts: 4000, durationMs: 1 })));
+  const kept = after({ type: 'turn_end', ts: 4000, sub });
+  assert.deepEqual([kept.bg, kept.bgWaitTs], [BG, 3000]);
+  assert.equal(agentStatus(after({ type: 'session_end', ts: 4000 }), 4000), 'idle');
+});
+
+test('bgwait: a running subagent wins; its stop with no new turn leaves bgwait; so does a lost stop past the limit', () => {
+  const both = [{ type: 'turn_start', ts: 1000, origin: 'message' }, subStart(2000), { type: 'turn_end', ts: 3000, durationMs: 2000, bg: BG }];
+  const a = run(both).agents.implementer;
+  assert.equal(agentStatus(a, 3000), 'subwait');
+  assert.equal(bgWaitStart(a, 3000), null);
+  assert.equal(agentStatus(a, 2000 + SUB_SILENCE_MS), 'bgwait');
+  assert.equal(bgWaitStart(a, 2000 + SUB_SILENCE_MS), 3000);
+  const stopped = run([...both, subStop(5000)]).agents.implementer;
+  assert.equal(agentStatus(stopped, 5000), 'bgwait');
+});
+
+test('bgwait: needs_input wins; a pool role with bg stored is idle', () => {
+  const s = run(bgTurn);
+  reduce(s, ev({ type: 'needs_input', ts: 4000, kind: 'permission' }));
+  assert.equal(agentStatus(s.agents.implementer, 4000), 'needs_input');
+  const pool = { agentId: 'p', agentType: 'implementer', pool: true };
+  const p = run([...bgTurn, { type: 'subagent_start', ts: 4000, ...pool }, { type: 'subagent_stop', ts: 5000, ...pool }]).agents.implementer;
+  assert.equal(p.pool, true);
+  assert.deepEqual(p.bg, BG);
+  assert.equal(agentStatus(p, 5000), 'idle');
+  assert.equal(bgWaitStart(p, 5000), null);
+});
+
+test('bgwait: a log without bg leaves both fields null and never gives bgwait', () => {
+  const lists = [waiting, overlap, steady, [...waiting, { type: 'session_end', ts: 4000 }]];
+  for (const list of lists) {
+    const s = createState({ roles });
+    for (const e of list.map(ev)) {
+      reduce(s, e);
+      for (const a of Object.values(s.agents)) {
+        assert.deepEqual([a.bg, a.bgWaitTs], [null, null]);
+        for (const now of [e.ts, e.ts + SUB_SILENCE_MS, e.ts + H24]) assert.notEqual(agentStatus(a, now), 'bgwait');
+      }
+    }
+  }
+});
+
+const bgSpansOf = (/** @type {any[]} */ events) => track(events).bgSpans('implementer');
+
+test('bgwait: tracker gives one span per wait, closed by turn_start or session_end', () => {
+  assert.deepEqual(bgSpansOf(bgTurn), [{ start: 3000, end: null, bg: BG }]);
+  assert.deepEqual(bgSpansOf([...bgTurn, { type: 'turn_start', ts: 5000, origin: 'task' }]), [{ start: 3000, end: 5000, bg: BG }]);
+  assert.deepEqual(bgSpansOf([...bgTurn, { type: 'session_end', ts: 6000 }]), [{ start: 3000, end: 6000, bg: BG }]);
+});
+
+test('bgwait: a turn_end with bg during a wait closes the span at its ts and opens the next', () => {
+  const later = { type: 'turn_end', ts: 8000, durationMs: 1, bg: { monitor: 1 } };
+  assert.deepEqual(bgSpansOf([...bgTurn, later]), [
+    { start: 3000, end: 8000, bg: BG }, { start: 8000, end: null, bg: { monitor: 1 } },
+  ]);
+});
+
+test('bgwait: tracker has no span for a pool role; subagent waits are the same with bg added', () => {
+  const pool = { agentId: 'p', agentType: 'implementer', pool: true };
+  assert.deepEqual(bgSpansOf([{ type: 'subagent_start', ts: 1000, ...pool }, { type: 'subagent_stop', ts: 3000, ...pool }]), []);
+  // A role that moves into the pool closes its span at that event.
+  assert.deepEqual(bgSpansOf([...bgTurn, { type: 'subagent_start', ts: 4000, ...pool }]), [{ start: 3000, end: 4000, bg: BG }]);
+  const withBg = (/** @type {any[]} */ list) => list.map((e) => (e.type === 'turn_end' ? { ...e, bg: { shell: 1 } } : e));
+  for (const list of [waiting, overlap, steady]) assert.deepEqual(spansOf(withBg(list)), spansOf(list));
+});
+
+test('bgwait: replay of the same events gives the same state and the same spans', () => {
+  const events = [...overlap, ...bgTurn.map((e) => ({ ...e, ts: e.ts + 10000 })), { type: 'turn_end', ts: 15000, durationMs: 1, bg: { shell: 2 } }].map(ev);
+  const once = () => {
+    const s = createState({ roles });
+    const t = createWaitTracker();
+    for (const e of events) {
+      reduce(s, e);
+      t.push(e);
+    }
+    return { s, spans: t.bgSpans('implementer') };
+  };
+  const [x, y] = [once(), once()];
+  assert.deepEqual(x.s, y.s);
+  assert.deepEqual(x.spans, y.spans);
+  assert.equal(x.spans.length, 2);
 });

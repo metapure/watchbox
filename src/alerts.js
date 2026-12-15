@@ -143,13 +143,15 @@ function otherRoleWorking(ev, sessions) {
 }
 
 /**
- * Loud means the flow cannot go on without the human (SPEC 6.7).
+ * Loud means the flow cannot go on without the human (SPEC 6.7). A turn that ended with a background command still
+ * running is quiet: the command's report wakes the session.
  * @param {any} ev @param {string} reason @param {Map<string, Memory>} sessions
  */
 function loudOf(ev, reason, sessions) {
   if (reason === 'input') return true;
   if (reason === 'idle') return false;
-  return ev.failed ? true : !otherRoleWorking(ev, sessions);
+  if (ev.failed) return true;
+  return ev.bg ? false : !otherRoleWorking(ev, sessions);
 }
 
 /** @param {any} ev @param {Memory} m */
@@ -177,7 +179,7 @@ function text(ev, reason, state, project) {
   const p = state.sessions?.[ev.session]?.project || project;
   const who = ev.role !== 'other' ? ev.role : state.agents?.[agentKey(ev)]?.label || S.others.unnamed;
   const what = reason === 'input' ? S.alerts.what[/** @type {'permission' | 'question' | 'other'} */ (ev.kind)]
-    : reason === 'turnEnd' ? S.alerts.what[ev.failed ? 'failed' : 'turnEnd'] : S.alerts.what.idle;
+    : reason === 'turnEnd' ? S.alerts.what[ev.failed ? 'failed' : ev.bg ? 'turnEndBg' : 'turnEnd'] : S.alerts.what.idle;
   const where = ev.ticket ? ` · ${ev.ticket}${ev.step ? ` / ${ev.step}` : ''}` : '';
   return { title: p ? S.titleProject(p) : S.title, body: `${who}: ${what}${where}`, reason, session: ev.session };
 }

@@ -35,6 +35,28 @@ const NOTIFICATION_KIND = /** @type {Record<string, string>} */ ({
 /** @param {unknown} v */
 const str = (v) => (typeof v === 'string' ? v : undefined);
 
+/**
+ * Background tasks still running at a turn end, counted by type (SPEC 6.1.2). Only the two literal types become
+ * keys: ids, descriptions and commands never leave here (SPEC 8).
+ * @param {unknown} tasks @returns {{ shell?: number, monitor?: number } | undefined}
+ */
+function bgOf(tasks) {
+  if (!Array.isArray(tasks)) return undefined;
+  let shell = 0;
+  let monitor = 0;
+  for (const t of tasks) {
+    if (!t || typeof t !== 'object' || t.status !== 'running') continue;
+    if (t.type === 'shell') shell++;
+    else if (t.type === 'monitor') monitor++;
+  }
+  if (!shell && !monitor) return undefined;
+  /** @type {{ shell?: number, monitor?: number }} */
+  const bg = {};
+  if (shell) bg.shell = shell;
+  if (monitor) bg.monitor = monitor;
+  return bg;
+}
+
 /** @param {string | undefined} s @param {number} n */
 export const cut = (s, n) => (s && n > 0 ? s.slice(0, n) : undefined);
 
@@ -128,7 +150,10 @@ export function normalizeHook(raw, sess, { now, real, cfg }) {
       resolveInput();
       const durationMs = sess.turnStartTs != null ? now - sess.turnStartTs : undefined;
       sess.turnStartTs = null;
-      ev({ type: 'turn_end', durationMs, failed: raw.hook_event_name === 'StopFailure' || undefined });
+      ev({
+        type: 'turn_end', durationMs, failed: raw.hook_event_name === 'StopFailure' || undefined,
+        bg: sub ? undefined : bgOf(raw.background_tasks),
+      });
       break;
     }
     case 'PreToolUse': {
