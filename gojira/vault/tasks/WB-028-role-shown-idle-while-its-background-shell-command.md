@@ -4,7 +4,7 @@ aliases:
   - WB-028
 title: Role shown idle while its background shell command runs
 type: bug
-status: review
+status: done
 domain: WB
 assignee: ''
 sprint: ''
@@ -13,7 +13,7 @@ points: 0
 blocked_by: []
 tags:
   - domain/WB
-  - status/review
+  - status/done
   - type/bug
 created: '2026-12-15'
 updated: '2026-12-15'
