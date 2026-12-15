@@ -4,7 +4,7 @@ aliases:
   - WB-028
 title: Role shown idle while its background shell command runs
 type: bug
-status: in-progress
+status: review
 domain: WB
 assignee: ''
 sprint: ''
@@ -13,7 +13,7 @@ points: 0
 blocked_by: []
 tags:
   - domain/WB
-  - status/in-progress
+  - status/review
   - type/bug
 created: '2026-12-15'
 updated: '2026-12-15'
@@ -59,7 +59,7 @@ role) and on the timeline, until the command ends. Today it looks idle and the t
 |---|---|---|---|---|
 | 01 | `01-evidence-spec` | Capture a live `Stop` payload (`--debug-raw`) to confirm `background_tasks`; then SPEC 4, new 6.1.2, 6.3, 8, 9 (M8). Docs only. | no | committed 220851e |
 | 02 | `02-normalize-reducer` | Normalizer whitelists id and type of background shells; reducer keeps the list and the wait; read-time status. Tests incl. privacy marker. Spec check: yes. | no | committed 8896ff0 |
-| 03 | `03-ui-demo` | Node, chip, timeline bar and legend show the wait; demo gets a background shell that outlives its turn. | yes | accepted |
+| 03 | `03-ui-demo` | Node, chip, timeline bar and legend show the wait; demo gets a background shell that outlives its turn. | yes | committed aa1f88e |
 
 ## Decisions
 
@@ -78,18 +78,44 @@ role) and on the timeline, until the command ends. Today it looks idle and the t
 
 ## To continue
 
-- Design (SPEC 6.1.2 once step 01 is committed): `turn_end` carries `bg`, counts by type
-  (`{ shell?, monitor? }`), from `Stop.background_tasks`; the reducer keeps `bg` and `bgWaitTs`, rewritten on every
-  `turn_end`, cleared on `turn_start` without `continued` and on `session_end`; `agentStatus` returns `bgwait`
-  after `subwait`. No ids are stored. One legend swatch for both waits.
-- Step 02 outline: `src/normalize.js` (`Stop` / `StopFailure`), `src/state.js` (`newAgent`, `reduce`,
-  `agentStatus`, a start helper, the wait tracker must pass `bg` through and yield bg spans), tests with the
-  privacy marker. Step 03: `public/app.js`, `public/timeline.js`, `public/strings.js`, `public/style.css`,
-  `src/demo.js`, README if it lists statuses.
-- Step 01 has two parts in one spec: A, the capture (the implementer stops and reports shapes); B, the SPEC text,
-  which the orchestrator adds to `spec.md` once A confirms plan A or B.
-- Step 02 also touches `src/alerts.js` (`reasonOf` / loudness: `ev.bg` on `turn_end` makes the alert quiet) and
-  the alert text in `public/strings.js`.
-- Known leftover (step 02 spec check): a role that ended a turn with `bg`, then ran in the pool, then got its own
+All three steps are committed. Nothing is in flight. What a later task should know:
+
+- Live servers load `src/` and `public/` at start: a running watchbox server shows the wait only after a restart.
+- Known and left as is (SPEC 6.1.2): no time limit, a dev server left in the background keeps the role in
+  "ждёт команду"; a task stopped by the human through `/tasks` while the role waits, and a session that died
+  without `SessionEnd`, stay in the wait until the role's next `turn_start`; after `/clear` the role is shown idle
+  until its next `turn_end` even if the task lives on; a task started and ended inside one turn is never shown.
+- Known leftover, tracker: a role that ended a turn with `bg`, then ran in the pool, then got its own
   `session_start` with no `session_end` before it, gets a second timeline span from the old `bgWaitTs`,
-  overlapping the first. Accepted as rare.
+  overlapping the first.
+- The task list under the node and in the timeline tooltip is built in two places (`public/app.js` `bgActs`,
+  `public/timeline.js`): a new task type must be added to both.
+- Leftover for WB-001 step 06 (minimap): the wait for a command is not drawn on the minimap, like the subagent
+  wait.
+
+## Outcome
+
+Built (M8, SPEC 6.1.2), commits `220851e`, `8896ff0`, `aa1f88e`:
+
+- `turn_end` carries `bg`, the number of running background tasks by type (`shell`, `monitor`), read from
+  `Stop.background_tasks`; ids, descriptions and commands never leave the normalizer.
+- The reducer keeps `bg` and `bgWaitTs`; `agentStatus` returns `bgwait` after `subwait`. Node and chip show
+  "ждёт команду" with the ring, a timer from the turn end and `Bash: фон ×N` / `Monitor ×N`; the timeline draws
+  the wait as the same pale bar as a subagent wait; one legend swatch for both.
+- A turn that ends with a background task still notifies, but quietly and with the text "закончил ход, ждёт
+  команду"; a failed turn stays loud.
+- The demo has a background command that outlives its turn. `npm test`: 156 green.
+
+Left out: task ids and their matching to `<task-notification>` / `TaskStop`; tasks during a turn; the minimap;
+a status on agent cards.
+
+Not verified by anyone:
+
+- An interactive session. The capture was a `claude -p` stream-json session (Claude Code 2.1.348); the bug was
+  reported on an interactive one. First live check is the human's, after restarting a watchbox server.
+- `StopFailure` with background tasks, a task that ends mid-turn, two tasks at once, a command moved to the
+  background by its timeout: covered by tests on synthetic payloads only.
+- On the page: `Monitor ×N`, a role-less chip in the wait, a role waiting for a subagent and a command at once
+  (not in the demo; read in code). QA did not see with its eyes the «работает» text right after the wait (API
+  only), frame-level absence of a «свободен» flash at the turn end, the reviewer's ring during a subagent wait.
+- A real macOS notification for a turn end with `bg`: rules are tested with a fake process runner.
