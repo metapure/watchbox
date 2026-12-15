@@ -116,11 +116,17 @@ export default {
     running: 'идёт',
     waiting: 'ждёт ответа',
     subwait: 'ждёт сабагента',
+    bgwait: 'ждёт команду',
     tools: { read: 'чтение', write: 'запись', bash: 'bash', browser: 'браузер', skill: 'скилл', other: 'прочее' },
     turnLegend: 'ход (цвет роли)',
     waitLegend: 'ждёт ответа',
-    subwaitLegend: 'ждёт сабагента',
+    subwaitLegend: 'ждёт сабагента или команду',
     handLegend: 'передача',
+  },
+  /** Background tasks of a session under its node and in the wait tooltip (SPEC 6.1.2). */
+  bg: {
+    shell: (/** @type {number} */ n) => `Bash: фон ×${n}`,
+    monitor: (/** @type {number} */ n) => `Monitor ×${n}`,
   },
   tokens: {
     title: 'Токены в минуту',

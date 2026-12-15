@@ -56,8 +56,10 @@ write, `accept` is recorded with zero length right before `done`.
 One notification per wait: a permission request and the notification that follows it give one. Sessions without a
 role notify only for a permission or a question.
 
-Sound only when the flow waits for you: a permission or a question, a failed turn, or a turn end when no other role
-of the project is working. A turn end while another role works, and `idle_prompt`, are silent notifications.
+Sound only when the flow waits for you: a permission or a question, a failed turn, or a turn end when no other role of
+the project is working. A turn end while another role works, and `idle_prompt`, are silent notifications. A turn that
+ends while a background command of the session is still running is a silent notification too, with its own text: the
+command's report wakes the session.
 
 Only `serve` in live mode on macOS; nothing in `--demo`, `replay`, or for events read from `events.jsonl` on start.
 

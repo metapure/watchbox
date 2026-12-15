@@ -133,10 +133,11 @@ class DemoAgent {
     to.hook('UserPromptSubmit', { prompt: content });
   }
 
-  async stop() {
+  /** @param {any} [extra] more Stop payload fields, e.g. background_tasks */
+  async stop(extra = {}) {
     await this.think(4, 0.4);
     this.busy = false;
-    this.hook('Stop', { stop_hook_active: false });
+    this.hook('Stop', { stop_hook_active: false, ...extra });
   }
 }
 
@@ -401,6 +402,17 @@ export class Demo {
       },
     });
     await impl.think(10);
+    // A background command that outlives the turn: the implementer waits for it (SPEC 6.1.2).
+    await impl.tool('Bash', { command: 'npm run e2e', description: 'run e2e', run_in_background: true },
+      { sec: 0.3, response: { stdout: '', backgroundTaskId: 'b0demo001' } });
+    await impl.stop({ background_tasks: [{
+      id: 'b0demo001', type: 'shell', status: 'running', description: PRIVACY_MARKER, command: `npm run e2e # ${PRIVACY_MARKER}`,
+    }] });
+    await this.wait(40);
+    const e2e = '<task-notification>\n…\n</task-notification>';
+    impl.line({ type: 'user', isMeta: true, message: { role: 'user', content: e2e } });
+    impl.busy = true;
+    impl.hook('UserPromptSubmit', { prompt: e2e });
     const R = REPORT;
     await impl.bash(`R=${R} && cat >> $R <<'EOF'\n…\nEOF`, () =>
       this.append(REPORT, '## Раунд 2\nСтатус: готово\n### По пунктам правок\n- 400 на limit < 1: сделано\n### Проверки\n- тесты: 15 passed\n'));

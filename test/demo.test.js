@@ -24,11 +24,15 @@ test('demo scenario: handoffs, statuses, privacy, restart', async () => {
   const statuses = [];
   /** @type {string[]} */
   const reviewer = [];
+  /** @type {string[]} */
+  const implementer = [];
   p.listeners.add(() => {
     const s = p.state.agents.implementer?.status;
     if (s && statuses.at(-1) !== s) statuses.push(s);
     const r = agentStatus(p.state.agents.reviewer, clock());
     if (reviewer.at(-1) !== r) reviewer.push(r);
+    const i = agentStatus(p.state.agents.implementer, clock());
+    if (implementer.at(-1) !== i) implementer.push(i);
   });
   demo = new Demo({ pipeline: p, clock, speed: Infinity, instant: true });
   await demo.run();
@@ -54,7 +58,7 @@ test('demo scenario: handoffs, statuses, privacy, restart', async () => {
   const queuedOnly = events.filter((e) => e.type === 'message_delivered' && !e.consumed).length -
     events.filter((e) => e.type === 'message_delivered' && e.consumed).length;
   assert.equal(queuedOnly, 1);
-  assert.deepEqual(statuses, ['idle', 'working', 'idle', 'working', 'needs_input', 'working', 'idle', 'working', 'idle']);
+  assert.deepEqual(statuses, ['idle', 'working', 'idle', 'working', 'needs_input', 'working', 'idle', 'working', 'idle', 'working', 'idle']);
 
   const step = p.state.tickets['TICKET-123'].steps['02-endpoint-x'];
   assert.equal(step.status, 'закоммичен abc1234');
@@ -90,6 +94,16 @@ test('demo scenario: handoffs, statuses, privacy, restart', async () => {
   assert.ok(own.some((e) => e.type === 'turn_end' && e.ts === spans[0].start));
   assert.equal(waitEnd(spans[0], lastTs), stop.ts);
   assert.equal(own.slice(own.indexOf(stop)).find((e) => e.type === 'turn_start').origin, 'task');
+  // The implementer's background command outlives its turn; its report starts the next one (SPEC 6.1.2).
+  const bgAt = implementer.indexOf('bgwait');
+  assert.deepEqual(implementer.slice(bgAt, bgAt + 2), ['bgwait', 'working']);
+  assert.equal(implementer.lastIndexOf('bgwait'), bgAt);
+  const bgSpans = tracker.bgSpans('implementer');
+  assert.equal(bgSpans.length, 1);
+  const impl = events.filter((e) => e.role === 'implementer');
+  assert.deepEqual(impl.find((e) => e.type === 'turn_end' && e.ts === bgSpans[0].start)?.bg, { shell: 1 });
+  assert.ok(impl.some((e) => e.type === 'turn_start' && e.origin === 'task' && e.ts === bgSpans[0].end));
+  assert.deepEqual([tracker.bgSpans('reviewer'), tracker.bgSpans('orchestrator')], [[], []]);
   // Bash writes found by file change, with the right role.
   const bashWrites = events.filter((e) => e.type === 'note_write' && e.via === 'Bash').map((e) => `${e.role}:${e.file}`);
   assert.ok(bashWrites.includes('implementer:report.md'));

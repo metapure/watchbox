@@ -547,6 +547,15 @@ export function renderTimeline(deps, state) {
   for (const r of lanes) {
     const y = laneY(r);
     const LH = laneH(r);
+    // Before the subagent waits, so a subagent bar lands on top where both run (SPEC 6.3).
+    for (const w of tl.subWaits.bgSpans(r)) {
+      const end = w.end ?? now;
+      if (end <= w.start || end < from || w.start > to) continue;
+      const [a, b] = clip(w.start, end);
+      const tasks = [w.bg.shell ? S.bg.shell(w.bg.shell) : '', w.bg.monitor ? S.bg.monitor(w.bg.monitor) : ''].filter(Boolean);
+      svg.append(el('rect', { x: a, y: y + 9, width: Math.max(b - a, 2), height: LH - 18, rx: 5, style: `fill:${deps.color(r)}`, class: 'tl-subwait' },
+        `${r}: ${S.timeline.bgwait} · ${tasks.join(', ')} · ${deps.fmtDur(end - w.start)}`));
+    }
     for (const w of tl.subWaits.spans(r)) {
       const end = waitEnd(w, now);
       if (end <= w.start || end < from || w.start > to) continue;

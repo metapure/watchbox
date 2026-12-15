@@ -1,5 +1,5 @@
 // @ts-check
-import { agentStatus, aliveSubs, isOther, reduce, shownOthers, shownRoles, subWaitStart, tokensWithin } from '/src/state.js';
+import { agentStatus, aliveSubs, bgWaitStart, isOther, reduce, shownOthers, shownRoles, subWaitStart, tokensWithin } from '/src/state.js';
 import S from './strings.js';
 import { initTimeline, PHASE_COLORS, renderTicketView, renderTimeline, timelinePush, timelineReset } from './timeline.js';
 
@@ -338,6 +338,12 @@ function statusLead(status) {
   return status === 'idle' ? '<span class="dot"></span>' : '⚠';
 }
 
+/** Background tasks of a turn end, shell first (SPEC 6.1.2). @param {{ shell?: number, monitor?: number } | null} bg */
+function bgActs(bg) {
+  if (!bg) return [];
+  return [bg.shell ? S.bg.shell(bg.shell) : '', bg.monitor ? S.bg.monitor(bg.monitor) : ''].filter(Boolean);
+}
+
 function renderNodes() {
   const now = vnow();
   for (const id of Object.keys(pos)) {
@@ -346,12 +352,13 @@ function renderNodes() {
     const status = agentStatus(a, now);
     const subs = aliveSubs(a, now);
     const ring = document.getElementById(`ring-${id}`);
-    ring?.setAttribute('class', `ring${status === 'working' || status === 'subwait' ? ' on' : ''}${status === 'needs_input' ? ' needs' : ''}`);
+    ring?.setAttribute('class', `ring${status === 'working' || status === 'subwait' || status === 'bgwait' ? ' on' : ''}${status === 'needs_input' ? ' needs' : ''}`);
     const acts = [];
     // The Agent tool itself is shown as its subagent below.
     if (a?.tool && !((a.tool.name === 'Agent' || a.tool.name === 'Task') && subs.length)) acts.push(`${a.tool.name}${a.tool.target && a.tool.name !== 'Skill' && a.tool.name !== 'Agent' ? `: ${base(a.tool.target)}` : ''}`);
     if (a?.skill) acts.push(`Skill: ${a.skill}`);
     for (const s of subs) acts.push(`Agent: ${s.type}`);
+    if (status === 'bgwait' || status === 'subwait') acts.push(...bgActs(a.bg));
     const lead = statusLead(status);
     const label = status === 'needs_input' ? (S.needsKind[/** @type {keyof typeof S.needsKind} */ (a.needsKind)] ?? S.status.needs_input) : S.status[/** @type {keyof typeof S.status} */ (status)];
     const node = $(`node-${id}`);
@@ -369,7 +376,8 @@ function renderNodes() {
       node.dataset.html = html;
     }
     const timer = /** @type {HTMLElement} */ (node.querySelector('.timer'));
-    const since = status === 'subwait' ? subWaitStart(a, now) : status !== 'idle' ? a?.turnStartTs : null;
+    const since = status === 'subwait' ? subWaitStart(a, now) : status === 'bgwait' ? bgWaitStart(a, now)
+      : status !== 'idle' ? a?.turnStartTs : null;
     timer.textContent = since ? ` · ${fmtClock(now - since)}` : '';
   }
 }
@@ -449,7 +457,7 @@ function renderOthers() {
   const chips = ids.map((id) => {
     const a = state.agents[id];
     const status = agentStatus(a, now);
-    const tip = `${id}${a.model ? ` · ${a.model}` : ''}${status === 'subwait' ? ` · ${S.status.subwait}` : ''}`;
+    const tip = `${id}${a.model ? ` · ${a.model}` : ''}${status === 'subwait' || status === 'bgwait' ? ` · ${S.status[status]}` : ''}`;
     return `<span class="other-chip st-${status}" title="${esc(tip)}">${statusLead(status)}`
       + `<b>${esc(roleName(id))}</b>${a.model ? `<small>${esc(a.model)}</small>` : ''}`
       + `<button data-hide="${esc(id)}" title="${esc(S.others.hide)}" aria-label="${esc(S.others.hide)}">×</button></span>`;

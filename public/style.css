@@ -112,7 +112,7 @@ main { max-width: 1280px; margin: 0 auto; display: grid; gap: 40px; }
 .calls .empty { grid-column: 1 / -1; }
 .calls .empty { font-size: 12px; font-weight: 600; opacity: .6; }
 .node.me { align-items: center; justify-content: center; text-align: center; }
-.st-working, .st-subwait { background: #fff; }
+.st-working, .st-subwait, .st-bgwait { background: #fff; }
 .st-idle { background: #f4f4f5; color: var(--muted); }
 .st-needs_input { background: var(--warn); animation: blink 1s steps(2, start) infinite; }
 .spin { width: 11px; height: 11px; border: 2.5px solid var(--ink); border-right-color: transparent; border-radius: 50%; animation: rot .8s linear infinite; }

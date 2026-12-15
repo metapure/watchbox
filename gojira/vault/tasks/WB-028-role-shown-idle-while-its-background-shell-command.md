@@ -58,8 +58,8 @@ role) and on the timeline, until the command ends. Today it looks idle and the t
 | # | Step | One line | QA | State |
 |---|---|---|---|---|
 | 01 | `01-evidence-spec` | Capture a live `Stop` payload (`--debug-raw`) to confirm `background_tasks`; then SPEC 4, new 6.1.2, 6.3, 8, 9 (M8). Docs only. | no | committed 220851e |
-| 02 | `02-normalize-reducer` | Normalizer whitelists id and type of background shells; reducer keeps the list and the wait; read-time status. Tests incl. privacy marker. Spec check: yes. | no | accepted |
-| 03 | `03-ui-demo` | Node, chip, timeline bar and legend show the wait; demo gets a background shell that outlives its turn. | yes | planned |
+| 02 | `02-normalize-reducer` | Normalizer whitelists id and type of background shells; reducer keeps the list and the wait; read-time status. Tests incl. privacy marker. Spec check: yes. | no | committed 8896ff0 |
+| 03 | `03-ui-demo` | Node, chip, timeline bar and legend show the wait; demo gets a background shell that outlives its turn. | yes | accepted |
 
 ## Decisions
 
